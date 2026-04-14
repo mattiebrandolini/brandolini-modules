@@ -1,0 +1,3078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Web of Mutation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    font-family: 'Lato', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    background: radial-gradient(ellipse at center, #1a3d5c 0%, #0f2942 60%, #071829 100%);
+    color: #e8f0f4;
+    position: relative;
+  }
+  header {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: 14px 24px; z-index: 10;
+    background: linear-gradient(180deg, rgba(7,24,41,0.9) 0%, rgba(7,24,41,0) 100%);
+    pointer-events: none;
+  }
+  h1 { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.2px; }
+  .sub { font-size: 13px; opacity: 0.7; margin-top: 2px; }
+  .legend {
+    position: fixed; bottom: 16px; left: 16px; z-index: 10;
+    display: flex; flex-wrap: wrap; gap: 12px;
+    font-size: 11px; color: #b8cdd8;
+    background: rgba(7,24,41,0.7); padding: 10px 14px;
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 8px;
+    backdrop-filter: blur(6px);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .hint {
+    position: fixed; bottom: 16px; right: 16px; z-index: 10;
+    font-size: 11px; color: #8ca5b5; font-style: italic;
+    background: rgba(7,24,41,0.7); padding: 10px 14px;
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 8px;
+    backdrop-filter: blur(6px);
+    max-width: 220px; line-height: 1.5;
+  }
+  svg { width: 100vw; height: 100vh; display: block; cursor: default; }
+
+  .fs-btn {
+    position: fixed; top: 16px; right: 16px; z-index: 11;
+    width: 40px; height: 40px; border-radius: 8px;
+    background: rgba(7,24,41,0.7); color: #c8dce4;
+    border: 1px solid rgba(255,255,255,0.12);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(6px);
+    transition: background 0.2s, color 0.2s, border-color 0.2s;
+    -webkit-tap-highlight-color: transparent;
+    padding: 0;
+  }
+  .fs-btn:hover { background: rgba(7,24,41,0.9); color: #ffc987; border-color: #ffc987; }
+  .fs-btn:active { background: rgba(20,45,65,0.95); }
+  .fs-btn svg { width: 20px; height: 20px; display: block; cursor: pointer; }
+  .fs-btn .fs-icon-exit { display: none; }
+  .fs-btn.is-fullscreen .fs-icon-enter { display: none; }
+  .fs-btn.is-fullscreen .fs-icon-exit { display: block; }
+
+  /* visible edge line */
+  .edge {
+    stroke: #6d92a8; stroke-width: 2.5; fill: none;
+    transition: stroke 0.25s, stroke-width 0.25s, opacity 0.25s;
+    pointer-events: none;
+  }
+  .edge.connected { stroke: #f4a261; stroke-width: 4; }
+  .edge.dimmed { opacity: 0.18; }
+  .edge.selected { stroke: #ffc987; stroke-width: 4.5; }
+
+  /* invisible thicker hitbox on top for clicking */
+  .edge-hit {
+    stroke: transparent; stroke-width: 20; fill: none;
+    cursor: pointer; pointer-events: stroke;
+  }
+
+  /* edge labels sit in their own pill so they read as labels, not edge color */
+  .edge-label-bg {
+    fill: rgba(7, 24, 41, 0.85);
+    stroke: rgba(168, 208, 204, 0.3);
+    stroke-width: 1;
+    rx: 4; ry: 4;
+    pointer-events: none;
+    transition: opacity 0.25s, fill 0.25s, stroke 0.25s;
+  }
+  .edge-label-bg.connected { stroke: #ffc987; fill: rgba(40, 24, 8, 0.92); }
+  .edge-label-bg.selected { stroke: #ffc987; stroke-width: 1.5; fill: rgba(40, 24, 8, 0.95); }
+  .edge-label-bg.dimmed { opacity: 0.18; }
+
+  .edge-label {
+    fill: #c8dce4; font-size: 12px; font-style: italic;
+    user-select: none; cursor: pointer;
+    transition: fill 0.25s, opacity 0.25s, font-weight 0.2s;
+  }
+  .edge-label.connected { fill: #ffc987; font-weight: 700; }
+  .edge-label.dimmed { opacity: 0.18; }
+  .edge-label.selected { fill: #ffc987; font-weight: 700; }
+
+  .node { cursor: pointer; }
+  .node circle {
+    stroke: rgba(255,255,255,0.25); stroke-width: 2;
+    transition: stroke 0.2s, stroke-width 0.2s, opacity 0.25s;
+  }
+  .node text {
+    fill: white; text-anchor: middle; font-weight: 700;
+    pointer-events: none; user-select: none;
+    dominant-baseline: middle;
+    transition: opacity 0.25s;
+  }
+  .node.dimmed circle { opacity: 0.35; }
+  .node.dimmed text { opacity: 0.45; }
+  .node.hovered circle,
+  .node.selected circle { stroke: #ffc987; stroke-width: 4; }
+  .node.hub circle { fill: #c1443a; }
+  .node.cause circle { fill: #e76f51; }
+  .node.process circle { fill: #2a6f97; }
+  .node.mechanism circle { fill: #2a9d8f; }
+  .node.consequence circle { fill: #7b4fa8; }
+
+  .tether {
+    stroke: #ffc987; stroke-width: 1.5; fill: none;
+    stroke-dasharray: 4 4; opacity: 0.7;
+    pointer-events: none;
+  }
+  .tether.edge-tether { stroke: #a8d0cc; }
+
+  .card {
+    background: rgba(20, 45, 65, 0.97);
+    border: 2px solid #ffc987;
+    border-radius: 12px;
+    padding: 18px 20px;
+    width: 320px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.55);
+    backdrop-filter: blur(8px);
+    color: #e8f0f4;
+    position: relative;
+    animation: cardPop 0.25s ease-out;
+  }
+  .card.edge-card { border-color: #a8d0cc; }
+  .card.edge-card h3 { color: #a8d0cc; }
+  .card.edge-card li { border-left-color: #a8d0cc; }
+  .card.edge-card li strong { color: #a8d0cc; }
+  @keyframes cardPop {
+    from { transform: scale(0.7); opacity: 0; }
+    to   { transform: scale(1); opacity: 1; }
+  }
+  .card .close {
+    position: absolute; top: 8px; right: 10px;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(255,255,255,0.1); color: #d8e4ec;
+    border: none; cursor: pointer; font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    line-height: 1;
+  }
+  .card .close:hover { background: rgba(255,255,255,0.18); color: white; }
+  .card .cat {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 1.4px;
+    color: #a8c0ce; margin-bottom: 6px; font-weight: 700;
+  }
+  .card h3 {
+    font-size: 19px; color: #ffc987; margin: 0 0 12px 0;
+    font-weight: 700; letter-spacing: -0.2px; line-height: 1.25;
+    padding-right: 24px;
+  }
+  .card .relation {
+    font-size: 15px; color: #e8f0f4; margin: 0 0 12px 0;
+    padding: 10px 12px; background: rgba(255,255,255,0.06);
+    border-radius: 6px; font-weight: 500; line-height: 1.4;
+  }
+  .card .relation em { color: #a8d0cc; font-style: italic; }
+  .card p {
+    font-size: 14px; color: #e0eaf0; line-height: 1.6; margin: 0 0 12px 0;
+  }
+  .card .img-slot {
+    margin: 10px -2px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .card .diagram {
+    margin: 12px -4px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 6px;
+    padding: 10px;
+  }
+  .card .diagram svg {
+    display: block; width: 100%; height: auto;
+  }
+  .card .caption-below {
+    font-size: 12px; color: #a8c0ce; padding: 6px 4px 10px 4px;
+    line-height: 1.45; font-style: italic;
+  }
+  .card .img-slot img {
+    display: block; width: 100%; height: auto;
+  }
+  .card .img-slot .caption {
+    font-size: 11px; color: #a8c0ce; padding: 6px 10px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    line-height: 1.4; font-style: italic;
+  }
+  .card .img-placeholder {
+    display: flex; align-items: center; justify-content: center;
+    height: 120px; color: #6a8a9a; font-size: 11px; font-style: italic;
+    text-align: center; padding: 0 12px;
+  }
+  .card .connheader {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 1.4px;
+    color: #a8c0ce; margin: 12px 0 6px 0; font-weight: 700;
+  }
+  .card ul { list-style: none; padding: 0; margin: 0; }
+  .card li {
+    font-size: 12.5px; padding: 6px 10px; margin-bottom: 4px;
+    background: rgba(255,255,255,0.04); border-radius: 5px;
+    border-left: 3px solid #f4a261; color: #d8e4ec;
+    line-height: 1.45;
+  }
+  .card li strong { color: #ffc987; font-weight: 700; }
+  .card li em { color: #b8cdd8; font-style: italic; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>The Web of Mutation</h1>
+  <p class="sub">Every major idea from our cancer &amp; genes lecture, connected.</p>
+</header>
+
+<div class="legend">
+  <span class="legend-item"><span class="dot" style="background:#c1443a"></span>Hub</span>
+  <span class="legend-item"><span class="dot" style="background:#e76f51"></span>Cause</span>
+  <span class="legend-item"><span class="dot" style="background:#2a6f97"></span>Process</span>
+  <span class="legend-item"><span class="dot" style="background:#2a9d8f"></span>Mechanism</span>
+  <span class="legend-item"><span class="dot" style="background:#7b4fa8"></span>Consequence</span>
+</div>
+
+<div class="hint">
+  Hover to highlight connections.<br>
+  Click nodes or arrows for cards.<br>
+  Drag nodes to rearrange.
+</div>
+
+<button class="fs-btn" id="fs-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+  <svg class="fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 9 V4 H9"/>
+    <path d="M20 9 V4 H15"/>
+    <path d="M4 15 V20 H9"/>
+    <path d="M20 15 V20 H15"/>
+  </svg>
+  <svg class="fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 4 V9 H4"/>
+    <path d="M15 4 V9 H20"/>
+    <path d="M9 20 V15 H4"/>
+    <path d="M15 20 V15 H20"/>
+  </svg>
+</button>
+
+<svg id="svg">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6d92a8" />
+    </marker>
+    <marker id="arrow-connected" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#f4a261" />
+    </marker>
+    <marker id="arrow-selected" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#ffc987" />
+    </marker>
+  </defs>
+  <g id="viewport">
+    <g id="edges"></g>
+    <g id="edge-hits"></g>
+    <g id="edge-labels"></g>
+    <g id="tethers"></g>
+    <g id="nodes"></g>
+    <g id="overlays"></g>
+  </g>
+</svg>
+
+<script>
+const rawNodes = [
+  { id: 'mutation', label: 'Mutation', r: 50, type: 'hub',
+    category: 'The hub',
+    desc: 'A change in the instructions (DNA) a cell uses. Most do nothing. Some break things. A very rare few create something new. Mutation is the raw material of both disease and evolution.',
+    cardWidth: 420,
+    diagramCaption: 'A mutation is, at minimum, one letter in DNA changing to another. That change is what then propagates through every system that reads DNA.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: italic 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .normal-base { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .mutant-base { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .pair-base { fill: #2a6f97; stroke: #1d4f6e; stroke-width: 1; }
+    .pair-mutant { fill: #e76f51; stroke: #a84d33; stroke-width: 1; }
+    .base-text { fill: white; font: bold 13px monospace; text-anchor: middle; }
+    .bond { stroke: #a8c0ce; stroke-width: 1; stroke-dasharray: 2 2; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+  </style>
+
+  <!-- Before -->
+  <text class="header" x="80" y="20" text-anchor="middle">BEFORE</text>
+  <!-- top strand -->
+  <g>
+    <rect class="normal-base" x="20" y="40" width="24" height="24" rx="3"/><text class="base-text" x="32" y="57">A</text>
+    <rect class="normal-base" x="46" y="40" width="24" height="24" rx="3"/><text class="base-text" x="58" y="57">T</text>
+    <rect class="normal-base" x="72" y="40" width="24" height="24" rx="3"/><text class="base-text" x="84" y="57">G</text>
+    <rect class="normal-base" x="98" y="40" width="24" height="24" rx="3"/><text class="base-text" x="110" y="57">C</text>
+    <rect class="normal-base" x="124" y="40" width="24" height="24" rx="3"/><text class="base-text" x="136" y="57">A</text>
+  </g>
+  <!-- hydrogen bonds -->
+  <line class="bond" x1="32" y1="65" x2="32" y2="100"/>
+  <line class="bond" x1="58" y1="65" x2="58" y2="100"/>
+  <line class="bond" x1="84" y1="65" x2="84" y2="100"/>
+  <line class="bond" x1="110" y1="65" x2="110" y2="100"/>
+  <line class="bond" x1="136" y1="65" x2="136" y2="100"/>
+  <!-- bottom strand (complementary) -->
+  <g>
+    <rect class="pair-base" x="20" y="100" width="24" height="24" rx="3"/><text class="base-text" x="32" y="117">T</text>
+    <rect class="pair-base" x="46" y="100" width="24" height="24" rx="3"/><text class="base-text" x="58" y="117">A</text>
+    <rect class="pair-base" x="72" y="100" width="24" height="24" rx="3"/><text class="base-text" x="84" y="117">C</text>
+    <rect class="pair-base" x="98" y="100" width="24" height="24" rx="3"/><text class="base-text" x="110" y="117">G</text>
+    <rect class="pair-base" x="124" y="100" width="24" height="24" rx="3"/><text class="base-text" x="136" y="117">T</text>
+  </g>
+  <text class="label" x="80" y="155" text-anchor="middle">A pairs with T</text>
+  <text class="label" x="80" y="170" text-anchor="middle">C pairs with G</text>
+
+  <!-- Arrow -->
+  <path class="arrow" d="M 175 80 L 215 80" marker-end="url(#arrow-selected)"/>
+  <text class="label" x="195" y="100" text-anchor="middle">mutation</text>
+
+  <!-- After -->
+  <text class="header" x="305" y="20" text-anchor="middle">AFTER</text>
+  <g>
+    <rect class="normal-base" x="245" y="40" width="24" height="24" rx="3"/><text class="base-text" x="257" y="57">A</text>
+    <rect class="normal-base" x="271" y="40" width="24" height="24" rx="3"/><text class="base-text" x="283" y="57">T</text>
+    <rect class="mutant-base" x="297" y="40" width="24" height="24" rx="3"/><text class="base-text" x="309" y="57">T</text>
+    <rect class="normal-base" x="323" y="40" width="24" height="24" rx="3"/><text class="base-text" x="335" y="57">C</text>
+    <rect class="normal-base" x="349" y="40" width="24" height="24" rx="3"/><text class="base-text" x="361" y="57">A</text>
+  </g>
+  <line class="bond" x1="257" y1="65" x2="257" y2="100"/>
+  <line class="bond" x1="283" y1="65" x2="283" y2="100"/>
+  <line class="bond" x1="309" y1="65" x2="309" y2="100"/>
+  <line class="bond" x1="335" y1="65" x2="335" y2="100"/>
+  <line class="bond" x1="361" y1="65" x2="361" y2="100"/>
+  <g>
+    <rect class="pair-base" x="245" y="100" width="24" height="24" rx="3"/><text class="base-text" x="257" y="117">T</text>
+    <rect class="pair-base" x="271" y="100" width="24" height="24" rx="3"/><text class="base-text" x="283" y="117">A</text>
+    <rect class="pair-mutant" x="297" y="100" width="24" height="24" rx="3"/><text class="base-text" x="309" y="117">A</text>
+    <rect class="pair-base" x="323" y="100" width="24" height="24" rx="3"/><text class="base-text" x="335" y="117">G</text>
+    <rect class="pair-base" x="349" y="100" width="24" height="24" rx="3"/><text class="base-text" x="361" y="117">T</text>
+  </g>
+  <text class="label" x="309" y="145" text-anchor="middle">↑</text>
+  <text class="label" x="305" y="160" text-anchor="middle">G has been replaced by T</text>
+  <text class="label" x="305" y="175" text-anchor="middle">(and its partner C → A)</text>
+</svg>` },
+  { id: 'mutagens', label: 'Mutagens', r: 34, type: 'cause',
+    category: 'Cause of mutation',
+    desc: 'Anything that causes mutations: UV light, radiation, certain chemicals (cigarette smoke, industrial compounds), some viruses.',
+    cardWidth: 420,
+    diagramCaption: 'UV light fuses two adjacent T bases into a kink the cell has trouble copying. If repair fails, the next round of copying misreads the kink — and that misread becomes a mutation.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .base { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .base-hit { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .base-text { fill: white; font: bold 12px monospace; text-anchor: middle; }
+    .backbone { stroke: #6d92a8; stroke-width: 3; fill: none; }
+    .uv-ray { stroke: #f4a261; stroke-width: 2; fill: none; }
+    .dimer { stroke: #ffc987; stroke-width: 3; fill: none; }
+    .sun { fill: #ffc987; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+  </style>
+
+  <rect class="panel-bg" x="10" y="10" width="180" height="200"/>
+  <text class="header" x="100" y="28" text-anchor="middle">UV STRIKES DNA</text>
+
+  <circle class="sun" cx="50" cy="60" r="12"/>
+  <line class="uv-ray" x1="58" y1="50" x2="74" y2="36"/>
+  <line class="uv-ray" x1="62" y1="60" x2="80" y2="60"/>
+  <line class="uv-ray" x1="58" y1="70" x2="74" y2="84"/>
+
+  <line class="backbone" x1="30" y1="115" x2="170" y2="115"/>
+  <rect class="base" x="40" y="100" width="22" height="22" rx="3"/><text class="base-text" x="51" y="116">A</text>
+  <rect class="base" x="64" y="100" width="22" height="22" rx="3"/><text class="base-text" x="75" y="116">G</text>
+  <rect class="base" x="88" y="100" width="22" height="22" rx="3"/><text class="base-text" x="99" y="116">T</text>
+  <rect class="base" x="112" y="100" width="22" height="22" rx="3"/><text class="base-text" x="123" y="116">T</text>
+  <rect class="base" x="136" y="100" width="22" height="22" rx="3"/><text class="base-text" x="147" y="116">C</text>
+
+  <line class="uv-ray" x1="103" y1="80" x2="100" y2="98" marker-end="url(#arrow-selected)"/>
+  <line class="uv-ray" x1="127" y1="80" x2="124" y2="98" marker-end="url(#arrow-selected)"/>
+  <text class="label" x="115" y="76" text-anchor="middle">UV photons</text>
+
+  <text class="label" x="100" y="160" text-anchor="middle">UV light strikes two adjacent</text>
+  <text class="label" x="100" y="174" text-anchor="middle">T bases on the strand.</text>
+
+  <rect class="panel-bg" x="210" y="10" width="180" height="200"/>
+  <text class="header" x="300" y="28" text-anchor="middle">THYMINE DIMER FORMS</text>
+
+  <line class="backbone" x1="230" y1="115" x2="370" y2="115"/>
+  <rect class="base" x="240" y="100" width="22" height="22" rx="3"/><text class="base-text" x="251" y="116">A</text>
+  <rect class="base" x="264" y="100" width="22" height="22" rx="3"/><text class="base-text" x="275" y="116">G</text>
+  <rect class="base-hit" x="288" y="100" width="22" height="22" rx="3"/><text class="base-text" x="299" y="116">T</text>
+  <rect class="base-hit" x="312" y="100" width="22" height="22" rx="3"/><text class="base-text" x="323" y="116">T</text>
+  <rect class="base" x="336" y="100" width="22" height="22" rx="3"/><text class="base-text" x="347" y="116">C</text>
+
+  <path class="dimer" d="M 297 95 Q 311 78 325 95"/>
+  <text class="label" x="311" y="78" text-anchor="middle">fused</text>
+
+  <text class="label" x="300" y="160" text-anchor="middle">The two T's are now stuck</text>
+  <text class="label" x="300" y="174" text-anchor="middle">together. Copying machinery</text>
+  <text class="label" x="300" y="188" text-anchor="middle">misreads this kink.</text>
+</svg>` },
+  { id: 'carcinogens', label: 'Carcinogens', r: 36, type: 'cause',
+    category: 'Cause of cancer specifically',
+    desc: 'Anything that causes cancer. Most are mutagens that hit genes controlling cell division. Not every mutagen is a carcinogen.',
+    cardWidth: 420,
+    diagramCaption: 'Most carcinogens cause cancer by mutating DNA — so they sit inside both circles. But a few cause cancer through other routes (chronic inflammation, hormone excess) without directly damaging DNA. And many mutagens never become carcinogens because they do not hit cancer-critical genes.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .mutagen-circle { fill: #2a6f97; fill-opacity: 0.45; stroke: #6d92a8; stroke-width: 2; }
+    .carcinogen-circle { fill: #c1443a; fill-opacity: 0.4; stroke: #e76f51; stroke-width: 2; }
+    .group-label { fill: #ffc987; font: bold 12px sans-serif; }
+    .item { fill: #c8dce4; font: 10.5px sans-serif; text-anchor: middle; }
+    .overlap-label { fill: #ffc987; font: italic bold 10.5px sans-serif; text-anchor: middle; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Carcinogens vs. Mutagens</text>
+
+  <ellipse class="mutagen-circle" cx="140" cy="125" rx="100" ry="68"/>
+  <ellipse class="carcinogen-circle" cx="260" cy="125" rx="100" ry="68"/>
+
+  <text class="group-label" x="60" y="60">Mutagens</text>
+  <text class="label" x="60" y="74">damage DNA</text>
+  <text class="group-label" x="340" y="60" text-anchor="end">Carcinogens</text>
+  <text class="label" x="340" y="74" text-anchor="end">cause cancer</text>
+
+  <text class="item" x="80" y="118">lab mutagens</text>
+  <text class="item" x="80" y="135">cosmic rays</text>
+  <text class="item" x="80" y="155">harmless to</text>
+  <text class="item" x="80" y="168">cell division</text>
+
+  <text class="overlap-label" x="200" y="105">most overlap</text>
+  <text class="item" x="200" y="125">tobacco smoke</text>
+  <text class="item" x="200" y="140">UV light</text>
+  <text class="item" x="200" y="155">X-rays</text>
+  <text class="item" x="200" y="170">asbestos</text>
+
+  <text class="item" x="320" y="118">chronic</text>
+  <text class="item" x="320" y="131">inflammation</text>
+  <text class="item" x="320" y="151">hormone</text>
+  <text class="item" x="320" y="164">excess</text>
+</svg>` },
+  { id: 'copying_errors', label: 'Copying Errors', r: 36, type: 'cause',
+    category: 'Cause of mutation',
+    desc: 'Every cell division copies billions of DNA letters. Even with proofreading, mistakes slip through. This is why mutations accumulate with age.',
+    cardWidth: 420,
+    diagramCaption: 'DNA polymerase reads the template strand and adds matching bases. About one in a billion times, it inserts the wrong one. Proofreading catches most. The misses become permanent mutations in the daughter cell.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .template { fill: #2a6f97; stroke: #1d4f6e; stroke-width: 1; }
+    .new-good { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .new-bad { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .base-text { fill: white; font: bold 11px monospace; text-anchor: middle; }
+    .backbone { stroke: #6d92a8; stroke-width: 3; fill: none; }
+    .pol { fill: #f4a261; stroke: #c4783a; stroke-width: 1.5; }
+    .pol-text { fill: white; font: bold 9.5px sans-serif; text-anchor: middle; }
+    .bond { stroke: #c8dce4; stroke-width: 1; stroke-dasharray: 2 2; }
+    .annotation { fill: #ffc987; font: italic 10px sans-serif; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">DNA polymerase makes a typo</text>
+
+  <line class="backbone" x1="40" y1="65" x2="370" y2="65"/>
+  <rect class="template" x="50" y="50" width="20" height="22" rx="3"/><text class="base-text" x="60" y="66">A</text>
+  <rect class="template" x="74" y="50" width="20" height="22" rx="3"/><text class="base-text" x="84" y="66">T</text>
+  <rect class="template" x="98" y="50" width="20" height="22" rx="3"/><text class="base-text" x="108" y="66">G</text>
+  <rect class="template" x="122" y="50" width="20" height="22" rx="3"/><text class="base-text" x="132" y="66">C</text>
+  <rect class="template" x="146" y="50" width="20" height="22" rx="3"/><text class="base-text" x="156" y="66">A</text>
+  <rect class="template" x="170" y="50" width="20" height="22" rx="3"/><text class="base-text" x="180" y="66">T</text>
+  <rect class="template" x="194" y="50" width="20" height="22" rx="3"/><text class="base-text" x="204" y="66">G</text>
+  <rect class="template" x="218" y="50" width="20" height="22" rx="3"/><text class="base-text" x="228" y="66">C</text>
+  <text class="label" x="20" y="65">template</text>
+
+  <line class="bond" x1="60" y1="74" x2="60" y2="98"/>
+  <line class="bond" x1="84" y1="74" x2="84" y2="98"/>
+  <line class="bond" x1="108" y1="74" x2="108" y2="98"/>
+  <line class="bond" x1="132" y1="74" x2="132" y2="98"/>
+  <line class="bond" x1="156" y1="74" x2="156" y2="98"/>
+
+  <line class="backbone" x1="40" y1="115" x2="170" y2="115"/>
+  <rect class="new-good" x="50" y="100" width="20" height="22" rx="3"/><text class="base-text" x="60" y="116">T</text>
+  <rect class="new-good" x="74" y="100" width="20" height="22" rx="3"/><text class="base-text" x="84" y="116">A</text>
+  <rect class="new-good" x="98" y="100" width="20" height="22" rx="3"/><text class="base-text" x="108" y="116">C</text>
+  <rect class="new-bad" x="122" y="100" width="20" height="22" rx="3"/><text class="base-text" x="132" y="116">A</text>
+  <rect class="new-good" x="146" y="100" width="20" height="22" rx="3"/><text class="base-text" x="156" y="116">T</text>
+  <text class="label" x="20" y="115">copy</text>
+
+  <text class="annotation" x="132" y="142" text-anchor="middle">↑</text>
+  <text class="annotation" x="132" y="156" text-anchor="middle">should be G,</text>
+  <text class="annotation" x="132" y="168" text-anchor="middle">polymerase put A</text>
+
+  <ellipse class="pol" cx="195" cy="92" rx="24" ry="18"/>
+  <text class="pol-text" x="195" y="89">DNA</text>
+  <text class="pol-text" x="195" y="100">polymerase</text>
+
+  <line stroke="#ffc987" stroke-width="2" x1="222" y1="92" x2="248" y2="92" marker-end="url(#arrow-selected)"/>
+  <text class="label" x="235" y="84" text-anchor="middle">copying</text>
+
+  <text class="label" x="200" y="195" text-anchor="middle">If proofreading misses this mismatch, the next division</text>
+  <text class="label" x="200" y="208" text-anchor="middle">passes a permanent mutation to the daughter cell.</text>
+</svg>` },
+  { id: 'dna', label: 'DNA', r: 36, type: 'mechanism',
+    category: 'The instructions',
+    desc: 'A long chain of 4 letters: A, T, C, G. Strands pair up (A-T, C-G) via hydrogen bonds, which is why DNA can be copied accurately.',
+    cardWidth: 420,
+    diagramCaption: 'A binds only to T (with 2 hydrogen bonds). C binds only to G (with 3 hydrogen bonds). Knowing one strand always tells you the other — which is why DNA can be copied accurately.',
+    diagram: `
+<svg viewBox="0 0 400 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .a { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .t { fill: #e76f51; stroke: #a84d33; stroke-width: 1; }
+    .c { fill: #2a6f97; stroke: #1d4f6e; stroke-width: 1; }
+    .g { fill: #b08fc7; stroke: #7b4fa8; stroke-width: 1; }
+    .base-text { fill: white; font: bold 14px monospace; text-anchor: middle; }
+    .bond { stroke: #c8dce4; stroke-width: 1.5; }
+    .backbone { stroke: #6d92a8; stroke-width: 3; fill: none; }
+  </style>
+
+  <text class="header" x="200" y="20" text-anchor="middle">DNA = two strands held by hydrogen bonds</text>
+
+  <!-- backbones -->
+  <line class="backbone" x1="20" y1="55" x2="380" y2="55"/>
+  <line class="backbone" x1="20" y1="155" x2="380" y2="155"/>
+
+  <!-- top strand bases: A T C G A T -->
+  <rect class="a" x="40" y="55" width="28" height="32" rx="3"/><text class="base-text" x="54" y="76">A</text>
+  <rect class="t" x="100" y="55" width="28" height="32" rx="3"/><text class="base-text" x="114" y="76">T</text>
+  <rect class="c" x="160" y="55" width="28" height="32" rx="3"/><text class="base-text" x="174" y="76">C</text>
+  <rect class="g" x="220" y="55" width="28" height="32" rx="3"/><text class="base-text" x="234" y="76">G</text>
+  <rect class="a" x="280" y="55" width="28" height="32" rx="3"/><text class="base-text" x="294" y="76">A</text>
+  <rect class="t" x="340" y="55" width="28" height="32" rx="3"/><text class="base-text" x="354" y="76">T</text>
+
+  <!-- hydrogen bonds: A-T = 2 bonds, C-G = 3 bonds -->
+  <!-- A-T pair (2 bonds) -->
+  <line class="bond" x1="50" y1="92" x2="50" y2="118"/>
+  <line class="bond" x1="58" y1="92" x2="58" y2="118"/>
+  <!-- T-A pair (2 bonds) -->
+  <line class="bond" x1="110" y1="92" x2="110" y2="118"/>
+  <line class="bond" x1="118" y1="92" x2="118" y2="118"/>
+  <!-- C-G pair (3 bonds) -->
+  <line class="bond" x1="167" y1="92" x2="167" y2="118"/>
+  <line class="bond" x1="174" y1="92" x2="174" y2="118"/>
+  <line class="bond" x1="181" y1="92" x2="181" y2="118"/>
+  <!-- G-C pair (3 bonds) -->
+  <line class="bond" x1="227" y1="92" x2="227" y2="118"/>
+  <line class="bond" x1="234" y1="92" x2="234" y2="118"/>
+  <line class="bond" x1="241" y1="92" x2="241" y2="118"/>
+  <!-- A-T pair (2 bonds) -->
+  <line class="bond" x1="290" y1="92" x2="290" y2="118"/>
+  <line class="bond" x1="298" y1="92" x2="298" y2="118"/>
+  <!-- T-A pair (2 bonds) -->
+  <line class="bond" x1="350" y1="92" x2="350" y2="118"/>
+  <line class="bond" x1="358" y1="92" x2="358" y2="118"/>
+
+  <!-- bottom strand: complementary -->
+  <rect class="t" x="40" y="123" width="28" height="32" rx="3"/><text class="base-text" x="54" y="144">T</text>
+  <rect class="a" x="100" y="123" width="28" height="32" rx="3"/><text class="base-text" x="114" y="144">A</text>
+  <rect class="g" x="160" y="123" width="28" height="32" rx="3"/><text class="base-text" x="174" y="144">G</text>
+  <rect class="c" x="220" y="123" width="28" height="32" rx="3"/><text class="base-text" x="234" y="144">C</text>
+  <rect class="t" x="280" y="123" width="28" height="32" rx="3"/><text class="base-text" x="294" y="144">T</text>
+  <rect class="a" x="340" y="123" width="28" height="32" rx="3"/><text class="base-text" x="354" y="144">A</text>
+
+  <!-- pair labels under strand -->
+  <text class="label" x="54" y="180" text-anchor="middle">2 bonds</text>
+  <text class="label" x="114" y="180" text-anchor="middle">2 bonds</text>
+  <text class="label" x="174" y="180" text-anchor="middle">3 bonds</text>
+  <text class="label" x="234" y="180" text-anchor="middle">3 bonds</text>
+  <text class="label" x="294" y="180" text-anchor="middle">2 bonds</text>
+  <text class="label" x="354" y="180" text-anchor="middle">2 bonds</text>
+
+  <!-- Color key -->
+  <rect class="a" x="20" y="205" width="14" height="14" rx="2"/><text class="label" x="38" y="216">A</text>
+  <rect class="t" x="60" y="205" width="14" height="14" rx="2"/><text class="label" x="78" y="216">T</text>
+  <rect class="c" x="100" y="205" width="14" height="14" rx="2"/><text class="label" x="118" y="216">C</text>
+  <rect class="g" x="140" y="205" width="14" height="14" rx="2"/><text class="label" x="158" y="216">G</text>
+  <text class="label" x="200" y="216">RNA uses U instead of T</text>
+</svg>` },
+  { id: 'genes', label: 'Genes', r: 34, type: 'mechanism',
+    category: 'Stretches of DNA with a job',
+    desc: 'Sections of DNA that code for proteins. Humans have about 20,000. A mutation in a gene can change, break, or over-express its protein.',
+    cardWidth: 440,
+    diagramCaption: 'A chromosome holds a long strand of DNA. Most of that DNA is non-coding (regulators, spacers, leftovers from evolution). The functional sections — the ones that make proteins — are the genes.',
+    diagram: `
+<svg viewBox="0 0 420 320" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .stage-name { fill: #ffc987; font: bold 12px sans-serif; }
+    .chrom { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1.5; stroke-linecap: round; }
+    .chrom-band { fill: #1d4f6e; }
+    .helix-a { stroke: #2a9d8f; stroke-width: 2.5; fill: none; }
+    .helix-b { stroke: #2a6f97; stroke-width: 2.5; fill: none; }
+    .gene { fill: #f4a261; stroke: #c4783a; stroke-width: 2; }
+    .gene-text { fill: white; font: bold 11px sans-serif; text-anchor: middle; }
+    .other-stretch { fill: #4a6a7a; stroke: #6d92a8; stroke-width: 1; }
+    .step-text { fill: #ffc987; font: italic 10px sans-serif; }
+  </style>
+
+  <text class="header" x="210" y="22" text-anchor="middle">A gene is a stretch of DNA inside a chromosome</text>
+
+  <text class="stage-name" x="10" y="60">1. Chromosome</text>
+  <path class="chrom" stroke-width="14" fill="none" d="M 210 40 Q 195 60 210 80 Q 195 100 210 120 M 250 40 Q 265 60 250 80 Q 265 100 250 120"/>
+  <ellipse class="chrom-band" cx="230" cy="80" rx="8" ry="4"/>
+  <text class="label" x="290" y="76">1 of 46 in</text>
+  <text class="label" x="290" y="90">each human cell</text>
+
+  <line stroke="#ffc987" stroke-width="2" fill="none" x1="230" y1="135" x2="230" y2="155" marker-end="url(#arrow-selected)"/>
+  <text class="step-text" x="240" y="148">zoom in</text>
+
+  <text class="stage-name" x="10" y="180">2. DNA</text>
+  <path class="helix-a" d="M 70 180 Q 100 165, 130 180 T 190 180 T 250 180 T 310 180 T 370 180"/>
+  <path class="helix-b" d="M 70 180 Q 100 195, 130 180 T 190 180 T 250 180 T 310 180 T 370 180"/>
+  <g stroke="#a8c0ce" stroke-width="1">
+    <line x1="85" y1="172" x2="85" y2="188"/>
+    <line x1="115" y1="172" x2="115" y2="188"/>
+    <line x1="145" y1="172" x2="145" y2="188"/>
+    <line x1="175" y1="172" x2="175" y2="188"/>
+    <line x1="205" y1="172" x2="205" y2="188"/>
+    <line x1="235" y1="172" x2="235" y2="188"/>
+    <line x1="265" y1="172" x2="265" y2="188"/>
+    <line x1="295" y1="172" x2="295" y2="188"/>
+    <line x1="325" y1="172" x2="325" y2="188"/>
+    <line x1="355" y1="172" x2="355" y2="188"/>
+  </g>
+  <text class="label" x="70" y="210">~3 billion letters per chromosome set</text>
+
+  <line stroke="#ffc987" stroke-width="2" fill="none" x1="230" y1="220" x2="230" y2="240" marker-end="url(#arrow-selected)"/>
+  <text class="step-text" x="240" y="233">zoom in</text>
+
+  <text class="stage-name" x="10" y="265">3. Genes (orange)</text>
+  <rect class="other-stretch" x="50" y="262" width="40" height="18" rx="2"/>
+  <rect class="gene" x="92" y="260" width="78" height="22" rx="3"/>
+  <text class="gene-text" x="131" y="275">GENE</text>
+  <rect class="other-stretch" x="172" y="262" width="36" height="18" rx="2"/>
+  <rect class="gene" x="210" y="260" width="60" height="22" rx="3"/>
+  <text class="gene-text" x="240" y="275">GENE</text>
+  <rect class="other-stretch" x="272" y="262" width="48" height="18" rx="2"/>
+  <rect class="gene" x="322" y="260" width="48" height="22" rx="3"/>
+  <text class="gene-text" x="346" y="275">GENE</text>
+
+  <text class="label" x="50" y="298">Each gene codes for one protein. Humans have ~20,000 genes total.</text>
+  <text class="label" x="50" y="312" style="fill:#a8c0ce">Grey stretches are non-coding DNA — regulators, spacers, leftovers.</text>
+</svg>` },
+  { id: 'central_dogma', label: 'DNA → mRNA → Protein', r: 44, type: 'mechanism',
+    category: 'The central dogma',
+    desc: 'Transcription copies a gene into messenger RNA. Translation reads mRNA three letters at a time — each triplet is a codon — and builds a protein.',
+    cardWidth: 440,
+    diagramCaption: 'Same flow happens in every living thing — humans, bacteria, trees, viruses. The genetic code is universal.',
+    diagram: `
+<svg viewBox="0 0 420 320" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .stage-name { fill: #ffc987; font: bold 13px sans-serif; }
+    .step-arrow { stroke: #f4a261; stroke-width: 2.5; fill: none; }
+    .step-text { fill: #ffc987; font: italic bold 12px sans-serif; }
+    .dna-base { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .rna-base { fill: #2a6f97; stroke: #1d4f6e; stroke-width: 1; }
+    .base-text { fill: white; font: bold 12px monospace; text-anchor: middle; }
+    .codon-box { fill: none; stroke: #ffc987; stroke-width: 1.5; stroke-dasharray: 3 2; rx: 3; }
+    .aa { stroke: #1d6e63; stroke-width: 1.5; }
+    .aa-text { fill: white; font: bold 11px sans-serif; text-anchor: middle; }
+    .arrow-down { stroke: #f4a261; stroke-width: 2.5; }
+  </style>
+
+  <!-- DNA row -->
+  <text class="stage-name" x="10" y="35">DNA</text>
+  <text class="label" x="10" y="50">(stays in nucleus)</text>
+  <g>
+    <rect class="dna-base" x="80" y="25" width="22" height="26" rx="3"/><text class="base-text" x="91" y="43">A</text>
+    <rect class="dna-base" x="104" y="25" width="22" height="26" rx="3"/><text class="base-text" x="115" y="43">T</text>
+    <rect class="dna-base" x="128" y="25" width="22" height="26" rx="3"/><text class="base-text" x="139" y="43">G</text>
+    <rect class="dna-base" x="152" y="25" width="22" height="26" rx="3"/><text class="base-text" x="163" y="43">G</text>
+    <rect class="dna-base" x="176" y="25" width="22" height="26" rx="3"/><text class="base-text" x="187" y="43">C</text>
+    <rect class="dna-base" x="200" y="25" width="22" height="26" rx="3"/><text class="base-text" x="211" y="43">A</text>
+    <rect class="dna-base" x="224" y="25" width="22" height="26" rx="3"/><text class="base-text" x="235" y="43">T</text>
+    <rect class="dna-base" x="248" y="25" width="22" height="26" rx="3"/><text class="base-text" x="259" y="43">T</text>
+    <rect class="dna-base" x="272" y="25" width="22" height="26" rx="3"/><text class="base-text" x="283" y="43">C</text>
+  </g>
+
+  <!-- transcription arrow -->
+  <path class="arrow-down" d="M 187 65 L 187 95" marker-end="url(#arrow-connected)"/>
+  <text class="step-text" x="195" y="85">transcription</text>
+  <text class="label" x="195" y="100">copy to RNA</text>
+
+  <!-- mRNA row -->
+  <text class="stage-name" x="10" y="135">mRNA</text>
+  <text class="label" x="10" y="150">(travels to ribosome)</text>
+  <g>
+    <rect class="rna-base" x="80" y="125" width="22" height="26" rx="3"/><text class="base-text" x="91" y="143">A</text>
+    <rect class="rna-base" x="104" y="125" width="22" height="26" rx="3"/><text class="base-text" x="115" y="143">U</text>
+    <rect class="rna-base" x="128" y="125" width="22" height="26" rx="3"/><text class="base-text" x="139" y="143">G</text>
+    <rect class="rna-base" x="152" y="125" width="22" height="26" rx="3"/><text class="base-text" x="163" y="143">G</text>
+    <rect class="rna-base" x="176" y="125" width="22" height="26" rx="3"/><text class="base-text" x="187" y="143">C</text>
+    <rect class="rna-base" x="200" y="125" width="22" height="26" rx="3"/><text class="base-text" x="211" y="143">A</text>
+    <rect class="rna-base" x="224" y="125" width="22" height="26" rx="3"/><text class="base-text" x="235" y="143">U</text>
+    <rect class="rna-base" x="248" y="125" width="22" height="26" rx="3"/><text class="base-text" x="259" y="143">U</text>
+    <rect class="rna-base" x="272" y="125" width="22" height="26" rx="3"/><text class="base-text" x="283" y="143">C</text>
+  </g>
+  <!-- codon boxes -->
+  <rect class="codon-box" x="77" y="122" width="74" height="32"/>
+  <rect class="codon-box" x="153" y="122" width="74" height="32"/>
+  <rect class="codon-box" x="229" y="122" width="74" height="32"/>
+  <text class="label" x="114" y="170" text-anchor="middle">codon 1</text>
+  <text class="label" x="190" y="170" text-anchor="middle">codon 2</text>
+  <text class="label" x="266" y="170" text-anchor="middle">codon 3</text>
+  <text class="label" x="343" y="143">T → U</text>
+
+  <!-- translation arrow -->
+  <path class="arrow-down" d="M 187 185 L 187 215" marker-end="url(#arrow-connected)"/>
+  <text class="step-text" x="195" y="205">translation</text>
+  <text class="label" x="195" y="220">read 3 letters at a time</text>
+
+  <!-- Protein row -->
+  <text class="stage-name" x="10" y="260">Protein</text>
+  <text class="label" x="10" y="275">(does the work)</text>
+  <circle class="aa" fill="#2a9d8f" cx="114" cy="265" r="18"/><text class="aa-text" x="114" y="270">Met</text>
+  <circle class="aa" fill="#2a9d8f" cx="190" cy="265" r="18"/><text class="aa-text" x="190" y="270">Ala</text>
+  <circle class="aa" fill="#2a9d8f" cx="266" cy="265" r="18"/><text class="aa-text" x="266" y="270">Ile</text>
+  <line stroke="#1d6e63" stroke-width="3" x1="132" y1="265" x2="172" y2="265"/>
+  <line stroke="#1d6e63" stroke-width="3" x1="208" y1="265" x2="248" y2="265"/>
+  <text class="label" x="190" y="305" text-anchor="middle">Each codon → one amino acid → assembled protein</text>
+</svg>` },
+  { id: 'mitosis', label: 'Mitosis', r: 36, type: 'process',
+    category: 'Cell division process',
+    desc: 'One cell becomes two identical cells. How your body grows, heals, and replaces old cells. Each mitosis is another chance for a copying error.',
+    cardWidth: 440,
+    diagramCaption: 'Before dividing, each chromosome gets copied — the copy stays attached to the original, making the familiar X shape. The two halves of each X (sister chromatids) then get pulled apart — one to each daughter cell. Both daughters end up with a complete set.',
+    diagram: `
+<svg viewBox="0 0 420 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .cell { fill: #2a6f97; stroke: #6d92a8; stroke-width: 2; opacity: 0.85; }
+    .nucleus { fill: #1d4f6e; stroke: #6d92a8; stroke-width: 1; }
+    .arm-orange { stroke: #f4a261; stroke-width: 5; fill: none; stroke-linecap: round; }
+    .arm-teal   { stroke: #2a9d8f; stroke-width: 5; fill: none; stroke-linecap: round; }
+    .arm-purple { stroke: #b08fc7; stroke-width: 5; fill: none; stroke-linecap: round; }
+    .centromere { fill: #0f2942; stroke: #ffc987; stroke-width: 1; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+    .step-text { fill: #ffc987; font: italic 11px sans-serif; text-anchor: middle; }
+  </style>
+
+  <!-- ================= STAGE 1: PARENT (3 unreplicated chromosomes) ================= -->
+  <text class="header" x="60" y="20" text-anchor="middle">PARENT CELL</text>
+  <ellipse class="cell" cx="60" cy="120" rx="45" ry="55"/>
+  <ellipse class="nucleus" cx="60" cy="120" rx="28" ry="36"/>
+
+  <!-- chromosome 1: single rod (orange), slight bend -->
+  <path class="arm-orange" d="M 42 108 L 42 132"/>
+  <circle class="centromere" cx="42" cy="120" r="2.5"/>
+  <!-- chromosome 2: single rod (teal) -->
+  <path class="arm-teal" d="M 60 102 L 60 138"/>
+  <circle class="centromere" cx="60" cy="120" r="2.5"/>
+  <!-- chromosome 3: single rod (purple) -->
+  <path class="arm-purple" d="M 78 110 L 78 130"/>
+  <circle class="centromere" cx="78" cy="120" r="2.5"/>
+
+  <text class="label" x="60" y="195" text-anchor="middle">3 chromosomes,</text>
+  <text class="label" x="60" y="209" text-anchor="middle">one copy each</text>
+
+  <!-- Arrow 1: copy DNA -->
+  <path class="arrow" d="M 115 120 L 155 120" marker-end="url(#arrow-selected)"/>
+  <text class="step-text" x="135" y="110">copy</text>
+  <text class="step-text" x="135" y="137">each</text>
+
+  <!-- ================= STAGE 2: REPLICATED (3 X-shaped chromosomes) ================= -->
+  <text class="header" x="210" y="20" text-anchor="middle">EACH CHROMOSOME DOUBLED</text>
+  <ellipse class="cell" cx="210" cy="120" rx="52" ry="55"/>
+  <ellipse class="nucleus" cx="210" cy="120" rx="38" ry="38"/>
+
+  <!-- Chromosome 1 as X (orange): two chromatids crossing at centromere (185, 120) -->
+  <path class="arm-orange" d="M 178 106 L 192 134"/>
+  <path class="arm-orange" d="M 178 134 L 192 106"/>
+  <circle class="centromere" cx="185" cy="120" r="3"/>
+
+  <!-- Chromosome 2 as X (teal): centromere (210, 120) -->
+  <path class="arm-teal" d="M 202 100 L 218 140"/>
+  <path class="arm-teal" d="M 202 140 L 218 100"/>
+  <circle class="centromere" cx="210" cy="120" r="3"/>
+
+  <!-- Chromosome 3 as X (purple): centromere (235, 120) -->
+  <path class="arm-purple" d="M 228 108 L 242 132"/>
+  <path class="arm-purple" d="M 228 132 L 242 108"/>
+  <circle class="centromere" cx="235" cy="120" r="3"/>
+
+  <text class="label" x="210" y="195" text-anchor="middle">Each chromosome is now an X:</text>
+  <text class="label" x="210" y="209" text-anchor="middle">original + identical copy, joined</text>
+
+  <!-- Arrow 2: split -->
+  <path class="arrow" d="M 272 120 L 310 120" marker-end="url(#arrow-selected)"/>
+  <text class="step-text" x="291" y="110">pull X's</text>
+  <text class="step-text" x="291" y="137">apart</text>
+
+  <!-- ================= STAGE 3: TWO DAUGHTERS ================= -->
+  <text class="header" x="370" y="20" text-anchor="middle">TWO DAUGHTERS</text>
+
+  <!-- Daughter cell top -->
+  <ellipse class="cell" cx="355" cy="85" rx="34" ry="38"/>
+  <ellipse class="nucleus" cx="355" cy="85" rx="20" ry="24"/>
+  <path class="arm-orange" d="M 345 76 L 345 94"/>
+  <circle class="centromere" cx="345" cy="85" r="2"/>
+  <path class="arm-teal" d="M 355 72 L 355 98"/>
+  <circle class="centromere" cx="355" cy="85" r="2"/>
+  <path class="arm-purple" d="M 365 78 L 365 92"/>
+  <circle class="centromere" cx="365" cy="85" r="2"/>
+
+  <!-- Daughter cell bottom -->
+  <ellipse class="cell" cx="385" cy="160" rx="34" ry="38"/>
+  <ellipse class="nucleus" cx="385" cy="160" rx="20" ry="24"/>
+  <path class="arm-orange" d="M 375 151 L 375 169"/>
+  <circle class="centromere" cx="375" cy="160" r="2"/>
+  <path class="arm-teal" d="M 385 147 L 385 173"/>
+  <circle class="centromere" cx="385" cy="160" r="2"/>
+  <path class="arm-purple" d="M 395 153 L 395 167"/>
+  <circle class="centromere" cx="395" cy="160" r="2"/>
+
+  <text class="label" x="370" y="215" text-anchor="middle">Each daughter gets one half</text>
+  <text class="label" x="370" y="229" text-anchor="middle">of every X — a full set.</text>
+</svg>` },
+  { id: 'selection', label: 'Natural Selection', r: 40, type: 'process',
+    category: 'The filter',
+    desc: 'When a population varies (from mutation) and faces pressure, the variants that survive best leave more descendants. Works on anything that replicates.',
+    cardWidth: 440,
+    diagramCaption: 'Peppered moths in industrial England, 1800s. Pollution darkened tree bark. Light moths got eaten more easily by birds. Within a few generations the population was mostly dark. Same logic as antibiotic resistance — variation, pressure, survivors reproduce — just with birds and trees instead of drugs and bacteria.',
+    diagram: `
+<svg viewBox="0 0 440 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 11px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+    .light-bark { fill: #c8b48c; }
+    .dark-bark { fill: #2e2620; }
+    .light-moth { fill: #ede0c0; stroke: #b0a080; stroke-width: 1; }
+    .dark-moth { fill: #100c08; stroke: #4a3528; stroke-width: 1; }
+    .pnum { fill: #ffc987; font: bold 13px sans-serif; }
+  </style>
+
+  <rect class="panel-bg" x="10" y="10" width="135" height="200"/>
+  <text class="pnum" x="20" y="30">1</text>
+  <text class="header" x="78" y="30" text-anchor="middle">Variation</text>
+  <rect class="light-bark" x="20" y="42" width="115" height="118"/>
+  <ellipse class="light-moth" cx="40" cy="62" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="78" cy="72" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="115" cy="58" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="50" cy="100" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="98" cy="108" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="65" cy="138" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="110" cy="142" rx="9" ry="5"/>
+  <text class="label" x="78" y="180" text-anchor="middle">Light bark.</text>
+  <text class="label" x="78" y="194" text-anchor="middle">Most moths light.</text>
+  <text class="label" x="78" y="206" text-anchor="middle">One dark mutant.</text>
+
+  <rect class="panel-bg" x="155" y="10" width="135" height="200"/>
+  <text class="pnum" x="165" y="30">2</text>
+  <text class="header" x="223" y="30" text-anchor="middle">Pressure</text>
+  <rect class="dark-bark" x="165" y="42" width="115" height="118"/>
+  <ellipse class="light-moth" cx="185" cy="62" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="225" cy="72" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="260" cy="58" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="195" cy="100" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="240" cy="108" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="255" cy="142" rx="9" ry="5"/>
+  <line stroke="#c1443a" stroke-width="2" fill="none" x1="185" y1="82" x2="185" y2="70" marker-end="url(#arrow-selected)"/>
+  <line stroke="#c1443a" stroke-width="2" fill="none" x1="225" y1="92" x2="225" y2="80" marker-end="url(#arrow-selected)"/>
+  <line stroke="#c1443a" stroke-width="2" fill="none" x1="260" y1="78" x2="260" y2="66" marker-end="url(#arrow-selected)"/>
+  <text class="label" x="223" y="180" text-anchor="middle">Pollution darkens bark.</text>
+  <text class="label" x="223" y="194" text-anchor="middle">Birds spot light moths,</text>
+  <text class="label" x="223" y="206" text-anchor="middle">eat them.</text>
+
+  <rect class="panel-bg" x="300" y="10" width="135" height="200"/>
+  <text class="pnum" x="310" y="30">3</text>
+  <text class="header" x="368" y="30" text-anchor="middle">Next generation</text>
+  <rect class="dark-bark" x="310" y="42" width="115" height="118"/>
+  <ellipse class="dark-moth" cx="330" cy="62" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="370" cy="72" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="405" cy="58" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="340" cy="100" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="385" cy="108" rx="9" ry="5"/>
+  <ellipse class="dark-moth" cx="355" cy="138" rx="9" ry="5"/>
+  <ellipse class="light-moth" cx="410" cy="142" rx="9" ry="5"/>
+  <text class="label" x="368" y="180" text-anchor="middle">Dark survivors</text>
+  <text class="label" x="368" y="194" text-anchor="middle">reproduced. Now</text>
+  <text class="label" x="368" y="206" text-anchor="middle">most moths are dark.</text>
+</svg>` },
+  { id: 'cancer', label: 'Cancer', r: 42, type: 'consequence',
+    category: 'Consequence of mutation',
+    desc: 'When mutations break the genes controlling cell division, a cell divides when it shouldn\'t — and its descendants keep dividing. Inside a tumor, those cells compete with each other.',
+    cardWidth: 420,
+    diagramCaption: 'Normal tissue: cells respect each other\'s space, divide on signal, and stop when told. Cancer: one cell ignores those rules, and its descendants inherit the rule-breaking.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header-good { fill: #2a9d8f; font: bold 12px sans-serif; }
+    .header-bad { fill: #c1443a; font: bold 12px sans-serif; }
+    .normal-cell { fill: #2a6f97; stroke: #6d92a8; stroke-width: 1.2; }
+    .cancer-cell { fill: #c1443a; stroke: #e76f51; stroke-width: 1.2; }
+    .normal-nuc { fill: #1d4f6e; }
+    .cancer-nuc { fill: #8a2f28; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+  </style>
+
+  <!-- Normal panel: organized rows of cells -->
+  <rect class="panel-bg" x="10" y="10" width="180" height="200"/>
+  <text class="header-good" x="100" y="30" text-anchor="middle">NORMAL TISSUE</text>
+  <!-- 4x3 grid of cells -->
+  <g>
+    <ellipse class="normal-cell" cx="40" cy="60" rx="16" ry="14"/><circle class="normal-nuc" cx="40" cy="60" r="5"/>
+    <ellipse class="normal-cell" cx="80" cy="60" rx="16" ry="14"/><circle class="normal-nuc" cx="80" cy="60" r="5"/>
+    <ellipse class="normal-cell" cx="120" cy="60" rx="16" ry="14"/><circle class="normal-nuc" cx="120" cy="60" r="5"/>
+    <ellipse class="normal-cell" cx="160" cy="60" rx="16" ry="14"/><circle class="normal-nuc" cx="160" cy="60" r="5"/>
+
+    <ellipse class="normal-cell" cx="40" cy="95" rx="16" ry="14"/><circle class="normal-nuc" cx="40" cy="95" r="5"/>
+    <ellipse class="normal-cell" cx="80" cy="95" rx="16" ry="14"/><circle class="normal-nuc" cx="80" cy="95" r="5"/>
+    <ellipse class="normal-cell" cx="120" cy="95" rx="16" ry="14"/><circle class="normal-nuc" cx="120" cy="95" r="5"/>
+    <ellipse class="normal-cell" cx="160" cy="95" rx="16" ry="14"/><circle class="normal-nuc" cx="160" cy="95" r="5"/>
+
+    <ellipse class="normal-cell" cx="40" cy="130" rx="16" ry="14"/><circle class="normal-nuc" cx="40" cy="130" r="5"/>
+    <ellipse class="normal-cell" cx="80" cy="130" rx="16" ry="14"/><circle class="normal-nuc" cx="80" cy="130" r="5"/>
+    <ellipse class="normal-cell" cx="120" cy="130" rx="16" ry="14"/><circle class="normal-nuc" cx="120" cy="130" r="5"/>
+    <ellipse class="normal-cell" cx="160" cy="130" rx="16" ry="14"/><circle class="normal-nuc" cx="160" cy="130" r="5"/>
+  </g>
+  <text class="label" x="100" y="170" text-anchor="middle">Same size, same shape,</text>
+  <text class="label" x="100" y="184" text-anchor="middle">orderly arrangement.</text>
+  <text class="label" x="100" y="198" text-anchor="middle">Cells divide only when needed.</text>
+
+  <!-- Cancer panel: chaotic blob -->
+  <rect class="panel-bg" x="210" y="10" width="180" height="200"/>
+  <text class="header-bad" x="300" y="30" text-anchor="middle">TUMOR</text>
+  <!-- few normal cells around edges, big disordered blob in center -->
+  <ellipse class="normal-cell" cx="232" cy="55" rx="14" ry="12"/><circle class="normal-nuc" cx="232" cy="55" r="4"/>
+  <ellipse class="normal-cell" cx="370" cy="55" rx="14" ry="12"/><circle class="normal-nuc" cx="370" cy="55" r="4"/>
+  <ellipse class="normal-cell" cx="232" cy="145" rx="14" ry="12"/><circle class="normal-nuc" cx="232" cy="145" r="4"/>
+  <ellipse class="normal-cell" cx="370" cy="145" rx="14" ry="12"/><circle class="normal-nuc" cx="370" cy="145" r="4"/>
+  <!-- chaotic cancer cells in middle, varied sizes -->
+  <g>
+    <ellipse class="cancer-cell" cx="270" cy="65" rx="13" ry="11"/><circle class="cancer-nuc" cx="270" cy="65" r="4"/>
+    <ellipse class="cancer-cell" cx="295" cy="55" rx="18" ry="14"/><circle class="cancer-nuc" cx="295" cy="55" r="6"/>
+    <ellipse class="cancer-cell" cx="328" cy="68" rx="11" ry="14"/><circle class="cancer-nuc" cx="328" cy="68" r="5"/>
+    <ellipse class="cancer-cell" cx="263" cy="92" rx="16" ry="11"/><circle class="cancer-nuc" cx="263" cy="92" r="5"/>
+    <ellipse class="cancer-cell" cx="295" cy="95" rx="20" ry="16"/><circle class="cancer-nuc" cx="295" cy="95" r="7"/>
+    <ellipse class="cancer-cell" cx="335" cy="100" rx="14" ry="12"/><circle class="cancer-nuc" cx="335" cy="100" r="5"/>
+    <ellipse class="cancer-cell" cx="268" cy="125" rx="12" ry="15"/><circle class="cancer-nuc" cx="268" cy="125" r="4"/>
+    <ellipse class="cancer-cell" cx="300" cy="130" rx="17" ry="13"/><circle class="cancer-nuc" cx="300" cy="130" r="6"/>
+    <ellipse class="cancer-cell" cx="333" cy="128" rx="13" ry="11"/><circle class="cancer-nuc" cx="333" cy="128" r="4"/>
+  </g>
+  <text class="label" x="300" y="170" text-anchor="middle">Different sizes &amp; shapes,</text>
+  <text class="label" x="300" y="184" text-anchor="middle">growing into each other.</text>
+  <text class="label" x="300" y="198" text-anchor="middle">Cells divide nonstop.</text>
+</svg>` },
+  { id: 'oncogenes', label: 'Oncogenes', r: 34, type: 'consequence',
+    category: 'Gain-of-function mutation',
+    desc: 'A proto-oncogene normally says "okay to divide." Mutated, it gets stuck ON — always telling the cell to divide. Gain-of-function: gained a new (bad) behavior.',
+    cardWidth: 420,
+    diagramCaption: 'A proto-oncogene is a normal, useful gene — your body needs it to grow and heal. The danger is when a mutation jams the switch in the ON position.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header-good { fill: #2a9d8f; font: bold 12px sans-serif; }
+    .header-bad { fill: #c1443a; font: bold 12px sans-serif; }
+    .switch-frame { fill: #1d4f6e; stroke: #6d92a8; stroke-width: 2; rx: 6; }
+    .switch-on { fill: #f4a261; stroke: #c4783a; stroke-width: 1.5; }
+    .switch-off { fill: #4a6a7a; stroke: #6d92a8; stroke-width: 1.5; }
+    .switch-stuck { fill: #c1443a; stroke: #8a2f28; stroke-width: 2; }
+    .signal { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+  </style>
+
+  <!-- Normal panel -->
+  <rect class="panel-bg" x="10" y="10" width="180" height="200"/>
+  <text class="header-good" x="100" y="30" text-anchor="middle">PROTO-ONCOGENE</text>
+  <text class="label" x="100" y="48" text-anchor="middle">(normal, useful gene)</text>
+
+  <!-- Switch ON when needed -->
+  <rect class="switch-frame" x="35" y="65" width="60" height="32"/>
+  <rect class="switch-on" x="65" y="69" width="26" height="24" rx="4"/>
+  <text class="label" x="40" y="84">OFF</text>
+  <text class="signal" x="78" y="86" style="fill:white;font-size:10px">ON</text>
+  <text class="signal" x="125" y="84">→ divide</text>
+
+  <!-- Switch OFF after -->
+  <rect class="switch-frame" x="35" y="120" width="60" height="32"/>
+  <rect class="switch-off" x="39" y="124" width="26" height="24" rx="4"/>
+  <text class="signal" x="52" y="141" style="fill:white;font-size:10px">OFF</text>
+  <text class="label" x="80" y="139">ON</text>
+  <text class="signal" x="125" y="139">→ stop</text>
+
+  <text class="label" x="100" y="180" text-anchor="middle">Switches on and off</text>
+  <text class="label" x="100" y="194" text-anchor="middle">based on the body's needs.</text>
+
+  <!-- Mutated panel -->
+  <rect class="panel-bg" x="210" y="10" width="180" height="200"/>
+  <text class="header-bad" x="300" y="30" text-anchor="middle">ONCOGENE</text>
+  <text class="label" x="300" y="48" text-anchor="middle">(mutated — stuck ON)</text>
+
+  <!-- Switch jammed ON -->
+  <rect class="switch-frame" x="235" y="80" width="60" height="32"/>
+  <rect class="switch-stuck" x="265" y="84" width="26" height="24" rx="4"/>
+  <text class="label" x="240" y="99">OFF</text>
+  <text class="signal" x="278" y="101" style="fill:white;font-size:10px">ON</text>
+  <text class="signal" x="325" y="99">→ divide</text>
+  <!-- jam indicator -->
+  <text class="signal" x="278" y="125" style="fill:#c1443a;font-size:14px">⚠ JAMMED</text>
+
+  <text class="label" x="300" y="165" text-anchor="middle">Stuck telling the cell</text>
+  <text class="label" x="300" y="179" text-anchor="middle">"divide!" — even when it</text>
+  <text class="label" x="300" y="193" text-anchor="middle">shouldn't. Gain-of-function.</text>
+</svg>` },
+  { id: 'tumor_suppressors', label: 'Broken Tumor Suppressors', r: 42, type: 'consequence',
+    category: 'Loss-of-function mutation',
+    desc: 'Tumor suppressors normally say "STOP dividing." When broken, the cell loses a brake. Cancer usually needs both: a stuck "go" AND a broken "stop."',
+    cardWidth: 420,
+    diagramCaption: 'Cells have multiple safety systems — usually you need both a stuck "go" signal (oncogene) AND a broken "stop" signal (tumor suppressor) before cancer takes hold. The most famous tumor suppressor is TP53, called "the guardian of the genome."',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header-good { fill: #2a9d8f; font: bold 12px sans-serif; }
+    .header-bad { fill: #c1443a; font: bold 12px sans-serif; }
+    .car-body { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1.5; rx: 4; }
+    .wheel { fill: #1d4f6e; stroke: #4a6a7a; stroke-width: 1; }
+    .brake-good { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 2; }
+    .brake-broken { fill: #c1443a; stroke: #8a2f28; stroke-width: 2; }
+    .stop-text { fill: white; font: bold 10px sans-serif; text-anchor: middle; }
+    .crack { stroke: #ffc987; stroke-width: 2; fill: none; stroke-linecap: round; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+    .speed { fill: #ffc987; font: bold 12px sans-serif; }
+  </style>
+
+  <!-- Working brake panel -->
+  <rect class="panel-bg" x="10" y="10" width="180" height="200"/>
+  <text class="header-good" x="100" y="30" text-anchor="middle">WORKING BRAKE</text>
+  <text class="label" x="100" y="46" text-anchor="middle">(tumor suppressor intact)</text>
+
+  <!-- car shape -->
+  <rect class="car-body" x="35" y="80" width="100" height="35"/>
+  <rect class="car-body" x="50" y="65" width="70" height="20" rx="6"/>
+  <circle class="wheel" cx="55" cy="120" r="8"/>
+  <circle class="wheel" cx="115" cy="120" r="8"/>
+
+  <!-- brake pedal -->
+  <rect class="brake-good" x="145" y="90" width="22" height="22" rx="3"/>
+  <text class="stop-text" x="156" y="105">STOP</text>
+
+  <text class="speed" x="100" y="155" text-anchor="middle">Cell stops dividing</text>
+  <text class="label" x="100" y="172" text-anchor="middle">when told to stop.</text>
+  <text class="label" x="100" y="190" text-anchor="middle">Damaged cells get</text>
+  <text class="label" x="100" y="204" text-anchor="middle">repaired or destroyed.</text>
+
+  <!-- Broken brake panel -->
+  <rect class="panel-bg" x="210" y="10" width="180" height="200"/>
+  <text class="header-bad" x="300" y="30" text-anchor="middle">BROKEN BRAKE</text>
+  <text class="label" x="300" y="46" text-anchor="middle">(loss-of-function mutation)</text>
+
+  <!-- car -->
+  <rect class="car-body" x="235" y="80" width="100" height="35"/>
+  <rect class="car-body" x="250" y="65" width="70" height="20" rx="6"/>
+  <circle class="wheel" cx="255" cy="120" r="8"/>
+  <circle class="wheel" cx="315" cy="120" r="8"/>
+
+  <!-- broken brake -->
+  <rect class="brake-broken" x="345" y="90" width="22" height="22" rx="3"/>
+  <text class="stop-text" x="356" y="105">STOP</text>
+  <!-- crack lines -->
+  <path class="crack" d="M 348 88 L 354 96 L 350 104 L 358 112"/>
+  <path class="crack" d="M 365 90 L 360 100 L 366 110"/>
+
+  <text class="speed" x="300" y="155" text-anchor="middle">Brake doesn't work</text>
+  <text class="label" x="300" y="172" text-anchor="middle">Cell can't stop dividing.</text>
+  <text class="label" x="300" y="190" text-anchor="middle">Damaged cells can't be</text>
+  <text class="label" x="300" y="204" text-anchor="middle">repaired or shut down.</text>
+</svg>` },
+  { id: 'aging', label: 'Aging', r: 32, type: 'consequence',
+    category: 'Consequence of accumulation',
+    desc: 'Over billions of divisions, mutations add up. More time alive = more divisions = more mutations. A major reason cancer risk rises with age.',
+    cardWidth: 440,
+    diagramCaption: 'Each cell division gives copying errors a fresh chance to slip past proofreading. Most mutations are harmless. A rare few hit cancer-critical genes — and the longer you live, the more chances that has to happen.',
+    diagram: `
+<svg viewBox="0 0 420 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+    .cell { fill: #2a6f97; stroke: #6d92a8; stroke-width: 1.5; }
+    .nucleus { fill: #1d4f6e; stroke: #6d92a8; stroke-width: 1; }
+    .dna-line { stroke: #c8dce4; stroke-width: 1.2; fill: none; }
+    .mut { fill: #c1443a; }
+    .age-label { fill: #ffc987; font: bold 12px sans-serif; text-anchor: middle; }
+  </style>
+
+  <text class="header" x="210" y="22" text-anchor="middle">Mutations accumulate in your cells over time</text>
+
+  <rect class="panel-bg" x="10" y="35" width="100" height="160"/>
+  <text class="age-label" x="60" y="55">Age 20</text>
+  <ellipse class="cell" cx="60" cy="115" rx="34" ry="40"/>
+  <ellipse class="nucleus" cx="60" cy="115" rx="22" ry="26"/>
+  <path class="dna-line" d="M 45 100 Q 60 105 75 100 M 45 110 Q 60 115 75 110 M 45 120 Q 60 125 75 120 M 45 130 Q 60 135 75 130"/>
+  <text class="label" x="60" y="180" text-anchor="middle">Clean DNA</text>
+
+  <line stroke="#ffc987" stroke-width="2" fill="none" x1="113" y1="115" x2="123" y2="115" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="125" y="35" width="100" height="160"/>
+  <text class="age-label" x="175" y="55">Age 40</text>
+  <ellipse class="cell" cx="175" cy="115" rx="34" ry="40"/>
+  <ellipse class="nucleus" cx="175" cy="115" rx="22" ry="26"/>
+  <path class="dna-line" d="M 160 100 Q 175 105 190 100 M 160 110 Q 175 115 190 110 M 160 120 Q 175 125 190 120 M 160 130 Q 175 135 190 130"/>
+  <circle class="mut" cx="166" cy="103" r="2.5"/>
+  <circle class="mut" cx="183" cy="118" r="2.5"/>
+  <circle class="mut" cx="173" cy="128" r="2.5"/>
+  <text class="label" x="175" y="180" text-anchor="middle">A few mutations</text>
+
+  <line stroke="#ffc987" stroke-width="2" fill="none" x1="228" y1="115" x2="238" y2="115" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="240" y="35" width="80" height="160"/>
+  <text class="age-label" x="280" y="55">Age 60</text>
+  <ellipse class="cell" cx="280" cy="115" rx="32" ry="38"/>
+  <ellipse class="nucleus" cx="280" cy="115" rx="20" ry="24"/>
+  <path class="dna-line" d="M 266 100 Q 280 105 294 100 M 266 110 Q 280 115 294 110 M 266 120 Q 280 125 294 120 M 266 130 Q 280 135 294 130"/>
+  <circle class="mut" cx="269" cy="103" r="2.5"/>
+  <circle class="mut" cx="285" cy="100" r="2.5"/>
+  <circle class="mut" cx="273" cy="113" r="2.5"/>
+  <circle class="mut" cx="288" cy="118" r="2.5"/>
+  <circle class="mut" cx="280" cy="128" r="2.5"/>
+  <circle class="mut" cx="270" cy="133" r="2.5"/>
+  <text class="label" x="280" y="180" text-anchor="middle">More piled up</text>
+
+  <line stroke="#ffc987" stroke-width="2" fill="none" x1="323" y1="115" x2="333" y2="115" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="335" y="35" width="80" height="160"/>
+  <text class="age-label" x="375" y="55">Age 80</text>
+  <ellipse class="cell" cx="375" cy="115" rx="32" ry="38"/>
+  <ellipse class="nucleus" cx="375" cy="115" rx="20" ry="24"/>
+  <path class="dna-line" d="M 361 100 Q 375 105 389 100 M 361 110 Q 375 115 389 110 M 361 120 Q 375 125 389 120 M 361 130 Q 375 135 389 130"/>
+  <circle class="mut" cx="364" cy="100" r="2.5"/>
+  <circle class="mut" cx="382" cy="102" r="2.5"/>
+  <circle class="mut" cx="368" cy="108" r="2.5"/>
+  <circle class="mut" cx="386" cy="112" r="2.5"/>
+  <circle class="mut" cx="372" cy="118" r="2.5"/>
+  <circle class="mut" cx="378" cy="123" r="2.5"/>
+  <circle class="mut" cx="365" cy="128" r="2.5"/>
+  <circle class="mut" cx="384" cy="130" r="2.5"/>
+  <circle class="mut" cx="375" cy="135" r="2.5"/>
+  <text class="label" x="375" y="180" text-anchor="middle">Decades of damage</text>
+</svg>` },
+  { id: 'resistance', label: 'Antibiotic Resistance', r: 42, type: 'consequence',
+    category: 'Evolution in real time',
+    desc: 'Bacteria vary from random mutation. Add an antibiotic — most die. The rare resistant one survives and reproduces. Days later, the whole population is resistant.',
+    cardWidth: 420,
+    diagramCaption: 'A single mutation can change the shape of the protein the antibiotic binds to. The drug that worked yesterday no longer fits. The bacterium passes that mutation to all its descendants — and a resistant population emerges.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header-bad { fill: #c1443a; font: bold 12px sans-serif; }
+    .header-good { fill: #2a9d8f; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+    .target { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1.5; }
+    .target-mutant { fill: #f4a261; stroke: #c4783a; stroke-width: 1.5; }
+    .drug { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .annotation { fill: #ffc987; font: italic 10px sans-serif; }
+    .outcome-die { fill: #c1443a; font: bold 11px sans-serif; text-anchor: middle; }
+    .outcome-live { fill: #2a9d8f; font: bold 11px sans-serif; text-anchor: middle; }
+  </style>
+
+  <rect class="panel-bg" x="10" y="10" width="180" height="200"/>
+  <text class="header-bad" x="100" y="28" text-anchor="middle">SUSCEPTIBLE BACTERIUM</text>
+  <text class="label" x="100" y="42" text-anchor="middle">(normal target shape)</text>
+
+  <path class="target" d="M 45 105 L 45 75 L 80 75 L 80 88 L 100 88 L 100 75 L 135 75 L 135 105 Z"/>
+  <text class="label" x="90" y="120" text-anchor="middle">target protein</text>
+
+  <path class="drug" d="M 80 60 L 100 60 L 100 87 L 80 87 Z"/>
+  <text class="annotation" x="90" y="55" text-anchor="middle">drug fits ✓</text>
+
+  <text class="outcome-die" x="100" y="170">Bacterium dies</text>
+  <text class="label" x="100" y="190" text-anchor="middle">Antibiotic locks onto</text>
+  <text class="label" x="100" y="204" text-anchor="middle">the protein and disables it.</text>
+
+  <rect class="panel-bg" x="210" y="10" width="180" height="200"/>
+  <text class="header-good" x="300" y="28" text-anchor="middle">RESISTANT BACTERIUM</text>
+  <text class="label" x="300" y="42" text-anchor="middle">(mutated target shape)</text>
+
+  <path class="target-mutant" d="M 245 105 L 245 75 L 278 75 L 278 82 L 290 82 L 290 90 L 300 90 L 300 82 L 312 82 L 312 75 L 335 75 L 335 105 Z"/>
+  <text class="label" x="290" y="120" text-anchor="middle">mutated protein</text>
+
+  <path class="drug" d="M 268 50 L 288 50 L 288 70 L 268 70 Z"/>
+  <line stroke="#c1443a" stroke-width="2" fill="none" x1="288" y1="65" x2="312" y2="58" marker-end="url(#arrow-selected)"/>
+  <text class="annotation" x="278" y="44" text-anchor="middle">drug bounces off ✗</text>
+
+  <text class="outcome-live" x="300" y="170">Bacterium survives</text>
+  <text class="label" x="300" y="190" text-anchor="middle">Antibiotic can't grip</text>
+  <text class="label" x="300" y="204" text-anchor="middle">the new shape.</text>
+</svg>` },
+  { id: 'evolution', label: 'Evolution', r: 38, type: 'consequence',
+    category: 'Long-term consequence',
+    desc: 'Mutation + natural selection + time. The same logic that produces antibiotic resistance in days produces new species over millions of years.',
+    cardWidth: 440,
+    diagramCaption: 'Each orange dot is a mutation that survived selection and was passed to descendants. Branches diverge as different lineages collect different mutations. Given enough time, lineages that started identical become different species. Same mechanism as antibiotic resistance — just slower and more layered.',
+    diagram: `
+<svg viewBox="0 0 440 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .branch { stroke: #2a9d8f; stroke-width: 2.5; fill: none; stroke-linecap: round; }
+    .branch-old { stroke: #6d92a8; stroke-width: 2.5; fill: none; stroke-linecap: round; }
+    .root-circle { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1.5; }
+    .tip-circle { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1.5; }
+    .tip-label { fill: #c8dce4; font: bold 10px sans-serif; }
+    .mut { fill: #f4a261; stroke: #c4783a; stroke-width: 0.5; }
+    .axis { stroke: #6d92a8; stroke-width: 1; }
+    .axis-label { fill: #a8c0ce; font: italic 10px sans-serif; }
+  </style>
+
+  <text class="header" x="220" y="22" text-anchor="middle">Mutation + selection + time = new species</text>
+
+  <circle class="root-circle" cx="40" cy="120" r="9"/>
+  <text class="label" x="40" y="148" text-anchor="middle">common</text>
+  <text class="label" x="40" y="160" text-anchor="middle">ancestor</text>
+
+  <path class="branch-old" d="M 49 120 L 110 120"/>
+  <path class="branch-old" d="M 110 120 L 160 80"/>
+  <path class="branch-old" d="M 110 120 L 160 160"/>
+
+  <path class="branch" d="M 160 80 L 220 50"/>
+  <path class="branch" d="M 160 80 L 220 100"/>
+  <path class="branch" d="M 160 160 L 220 140"/>
+  <path class="branch" d="M 160 160 L 220 190"/>
+
+  <path class="branch" d="M 220 50 L 320 35"/>
+  <path class="branch" d="M 220 50 L 320 70"/>
+  <path class="branch" d="M 220 100 L 320 105"/>
+  <path class="branch" d="M 220 140 L 320 140"/>
+  <path class="branch" d="M 220 190 L 320 175"/>
+  <path class="branch" d="M 220 190 L 320 210"/>
+
+  <circle class="mut" cx="75" cy="120" r="3"/>
+  <circle class="mut" cx="135" cy="100" r="3"/>
+  <circle class="mut" cx="135" cy="140" r="3"/>
+  <circle class="mut" cx="190" cy="65" r="3"/>
+  <circle class="mut" cx="190" cy="90" r="3"/>
+  <circle class="mut" cx="190" cy="150" r="3"/>
+  <circle class="mut" cx="190" cy="175" r="3"/>
+  <circle class="mut" cx="270" cy="42" r="3"/>
+  <circle class="mut" cx="270" cy="60" r="3"/>
+  <circle class="mut" cx="270" cy="102" r="3"/>
+  <circle class="mut" cx="270" cy="140" r="3"/>
+  <circle class="mut" cx="270" cy="183" r="3"/>
+  <circle class="mut" cx="270" cy="200" r="3"/>
+
+  <circle class="tip-circle" cx="320" cy="35" r="6"/><text class="tip-label" x="332" y="39">species A</text>
+  <circle class="tip-circle" cx="320" cy="70" r="6"/><text class="tip-label" x="332" y="74">species B</text>
+  <circle class="tip-circle" cx="320" cy="105" r="6"/><text class="tip-label" x="332" y="109">species C</text>
+  <circle class="tip-circle" cx="320" cy="140" r="6"/><text class="tip-label" x="332" y="144">species D</text>
+  <circle class="tip-circle" cx="320" cy="175" r="6"/><text class="tip-label" x="332" y="179">species E</text>
+  <circle class="tip-circle" cx="320" cy="210" r="6"/><text class="tip-label" x="332" y="214">species F</text>
+
+  <line class="axis" x1="40" y1="225" x2="320" y2="225"/>
+  <text class="axis-label" x="40" y="237">past</text>
+  <text class="axis-label" x="320" y="237" text-anchor="end">present</text>
+  <text class="axis-label" x="180" y="237" text-anchor="middle">→ time (millions of years) →</text>
+
+  <circle class="mut" cx="358" cy="225" r="3"/>
+  <text class="axis-label" x="365" y="229">= mutation</text>
+</svg>` },
+];
+
+const rawEdges = [
+  { from: 'mutagens', to: 'mutation', label: 'causes',
+    desc: 'A mutagen is defined by what it does to DNA: it damages bases, inserts itself between them, or breaks the backbone. The cell\'s repair machinery catches most of this damage, but not all. The ones that slip through become mutations. UV light from the sun is a good example — it fuses adjacent DNA bases together, and if the cell\'s repair fails, the resulting mutation stays.',
+    cardWidth: 440,
+    diagramCaption: 'Cells have multiple repair systems and they catch the vast majority of DNA damage. The mutations we worry about are the rare ones that slip past every layer.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .source { fill: #f4a261; }
+    .dna-bar { fill: #2a6f97; stroke: #4a6a7a; stroke-width: 1; }
+    .dna-damaged { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .dna-fixed { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .arrow-good { stroke: #2a9d8f; stroke-width: 2; fill: none; }
+    .arrow-bad { stroke: #c1443a; stroke-width: 2; fill: none; }
+    .check { fill: #2a9d8f; font: bold 16px sans-serif; }
+    .freq { fill: #ffc987; font: italic 11px sans-serif; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Most damage gets repaired. The rest becomes mutation.</text>
+
+  <circle class="source" cx="40" cy="105" r="14"/>
+  <text class="label" x="40" y="135" text-anchor="middle">mutagen</text>
+  <text class="label" x="40" y="148" text-anchor="middle">(UV, chem, etc.)</text>
+
+  <line class="arrow-bad" x1="58" y1="105" x2="98" y2="105" marker-end="url(#arrow-selected)"/>
+  <text class="label" x="78" y="98" text-anchor="middle">damages</text>
+
+  <rect class="dna-bar" x="105" y="92" width="20" height="26" rx="3"/>
+  <rect class="dna-damaged" x="127" y="90" width="20" height="30" rx="3"/>
+  <rect class="dna-bar" x="149" y="92" width="20" height="26" rx="3"/>
+  <text class="label" x="137" y="138" text-anchor="middle">damaged DNA</text>
+
+  <path class="arrow-good" d="M 175 100 L 230 60" marker-end="url(#arrow-connected)"/>
+  <text class="freq" x="195" y="72" text-anchor="middle">most (~99%)</text>
+
+  <rect class="dna-bar" x="240" y="50" width="20" height="26" rx="3"/>
+  <rect class="dna-fixed" x="262" y="50" width="20" height="26" rx="3"/>
+  <rect class="dna-bar" x="284" y="50" width="20" height="26" rx="3"/>
+  <text class="check" x="315" y="70">✓</text>
+  <text class="label" x="335" y="55">cell repaired it</text>
+  <text class="label" x="335" y="68">→ no mutation</text>
+
+  <path class="arrow-bad" d="M 175 130 L 230 170" marker-end="url(#arrow-selected)"/>
+  <text class="freq" x="195" y="165" text-anchor="middle" style="fill:#e76f51">few (~1%)</text>
+
+  <rect class="dna-bar" x="240" y="160" width="20" height="26" rx="3"/>
+  <rect class="dna-damaged" x="262" y="158" width="20" height="30" rx="3"/>
+  <rect class="dna-bar" x="284" y="160" width="20" height="26" rx="3"/>
+  <text class="label" x="335" y="167">repair missed it</text>
+  <text class="label" x="335" y="180" style="fill:#ffc987;font-weight:bold">→ MUTATION</text>
+</svg>` },
+  { from: 'carcinogens', to: 'mutation', label: 'often causes',
+    desc: '"Often" is doing work here. Most carcinogens cause cancer by causing mutations in the specific genes that control cell division. But a few cause cancer through other routes — chronic inflammation, hormone disruption — without directly mutating DNA. So most carcinogens are mutagens, but the connection isn\'t 100%.',
+    cardWidth: 440,
+    diagramCaption: 'Most carcinogens work by mutating DNA — that is why "carcinogen" and "mutagen" overlap so heavily. But chronic inflammation and hormone imbalances can also drive cancer without ever damaging a base. The word "often" in the edge label points at this minority route.',
+    diagram: `
+<svg viewBox="0 0 400 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 10.5px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .source { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .source-text { fill: white; font: bold 11px sans-serif; text-anchor: middle; }
+    .route-main { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .route-side { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1.5; }
+    .route-text { fill: white; font: bold 10.5px sans-serif; text-anchor: middle; }
+    .target { fill: #7b4fa8; stroke: #4d2e6e; stroke-width: 1.5; }
+    .target-text { fill: white; font: bold 11px sans-serif; text-anchor: middle; }
+    .arrow-main { stroke: #c1443a; stroke-width: 2.5; fill: none; }
+    .arrow-side { stroke: #6d92a8; stroke-width: 2; fill: none; }
+    .freq { fill: #ffc987; font: italic 10.5px sans-serif; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Three routes from carcinogen to cancer</text>
+
+  <ellipse class="source" cx="200" cy="55" rx="60" ry="18"/>
+  <text class="source-text" x="200" y="59">Carcinogen</text>
+
+  <path class="arrow-main" d="M 200 75 L 200 115" marker-end="url(#arrow-selected)"/>
+  <text class="freq" x="215" y="98">most</text>
+  <rect class="route-main" x="155" y="118" width="90" height="32" rx="4"/>
+  <text class="route-text" x="200" y="132">DNA mutation</text>
+  <text class="route-text" x="200" y="145" style="font-weight:normal;font-style:italic">(direct hit)</text>
+
+  <path class="arrow-side" d="M 165 75 L 90 115" marker-end="url(#arrow)"/>
+  <text class="freq" x="115" y="92" style="fill:#a8c0ce">some</text>
+  <rect class="route-side" x="40" y="118" width="100" height="32" rx="4"/>
+  <text class="route-text" x="90" y="132">Chronic</text>
+  <text class="route-text" x="90" y="145">inflammation</text>
+
+  <path class="arrow-side" d="M 235 75 L 310 115" marker-end="url(#arrow)"/>
+  <text class="freq" x="285" y="92" style="fill:#a8c0ce">some</text>
+  <rect class="route-side" x="260" y="118" width="100" height="32" rx="4"/>
+  <text class="route-text" x="310" y="132">Hormone</text>
+  <text class="route-text" x="310" y="145">disruption</text>
+
+  <path class="arrow-side" d="M 90 152 L 175 195" marker-end="url(#arrow)"/>
+  <path class="arrow-main" d="M 200 152 L 200 195" marker-end="url(#arrow-selected)"/>
+  <path class="arrow-side" d="M 310 152 L 225 195" marker-end="url(#arrow)"/>
+
+  <ellipse class="target" cx="200" cy="210" rx="50" ry="16"/>
+  <text class="target-text" x="200" y="214">Cancer</text>
+</svg>` },
+  { from: 'carcinogens', to: 'cancer', label: 'causes',
+    desc: 'This is the definitional link: carcinogen literally means "cancer-causer." Examples: tobacco smoke (lung and throat cancers), asbestos (mesothelioma), HPV (cervical cancer), heavy alcohol use (liver and esophageal cancers), UV radiation (skin cancer). The dose and duration matter — a single exposure is almost never enough.',
+    cardWidth: 440,
+    diagramCaption: 'These five carcinogens together account for a huge share of preventable cancers. Dose and duration matter — a single exposure is almost never enough.',
+    diagram: `
+<svg viewBox="0 0 400 260" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .row-bg { fill: rgba(255,255,255,0.04); stroke: rgba(255,255,255,0.1); }
+    .item-name { fill: #ffc987; font: bold 11px sans-serif; }
+    .item-target { fill: #c8dce4; font: 11px sans-serif; }
+    .arrow { stroke: #c1443a; stroke-width: 2; fill: none; }
+    .cig-paper { fill: #e8e0d0; stroke: #888; }
+    .cig-tip { fill: #f4a261; stroke: #c4783a; }
+    .smoke { stroke: #c8dce4; stroke-width: 1.5; fill: none; opacity: 0.6; }
+    .sun { fill: #ffc987; }
+    .ray { stroke: #ffc987; stroke-width: 1.5; }
+    .fiber { stroke: #c8dce4; stroke-width: 1.5; }
+    .virus { fill: #7b4fa8; stroke: #4d2e6e; }
+    .virus-spike { stroke: #b08fc7; stroke-width: 1.5; }
+    .bottle { fill: #2a6f97; stroke: #1d4f6e; }
+    .bottle-neck { fill: #1d4f6e; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Carcinogens paired with the cancers they cause</text>
+
+  <rect class="row-bg" x="20" y="40" width="360" height="38" rx="4"/>
+  <g transform="translate(40, 50)">
+    <rect class="cig-paper" x="0" y="8" width="22" height="6"/>
+    <rect class="cig-tip" x="22" y="8" width="6" height="6"/>
+    <path class="smoke" d="M 5 6 Q 8 2 5 -2 Q 2 -6 5 -10"/>
+    <path class="smoke" d="M 12 6 Q 15 2 12 -2 Q 9 -6 12 -10"/>
+  </g>
+  <text class="item-name" x="80" y="64">Tobacco smoke</text>
+  <line class="arrow" x1="200" y1="60" x2="240" y2="60" marker-end="url(#arrow-selected)"/>
+  <text class="item-target" x="250" y="64">Lung &amp; throat cancer</text>
+
+  <rect class="row-bg" x="20" y="84" width="360" height="38" rx="4"/>
+  <g transform="translate(50, 103)">
+    <circle class="sun" cx="0" cy="0" r="6"/>
+    <line class="ray" x1="-10" y1="0" x2="-14" y2="0"/>
+    <line class="ray" x1="10" y1="0" x2="14" y2="0"/>
+    <line class="ray" x1="0" y1="-10" x2="0" y2="-14"/>
+    <line class="ray" x1="0" y1="10" x2="0" y2="14"/>
+    <line class="ray" x1="-7" y1="-7" x2="-10" y2="-10"/>
+    <line class="ray" x1="7" y1="-7" x2="10" y2="-10"/>
+    <line class="ray" x1="-7" y1="7" x2="-10" y2="10"/>
+    <line class="ray" x1="7" y1="7" x2="10" y2="10"/>
+  </g>
+  <text class="item-name" x="80" y="108">UV radiation</text>
+  <line class="arrow" x1="200" y1="104" x2="240" y2="104" marker-end="url(#arrow-selected)"/>
+  <text class="item-target" x="250" y="108">Skin cancer</text>
+
+  <rect class="row-bg" x="20" y="128" width="360" height="38" rx="4"/>
+  <g transform="translate(40, 140)">
+    <line class="fiber" x1="0" y1="2" x2="28" y2="0"/>
+    <line class="fiber" x1="0" y1="7" x2="28" y2="9"/>
+    <line class="fiber" x1="0" y1="12" x2="28" y2="11"/>
+    <line class="fiber" x1="0" y1="17" x2="28" y2="19"/>
+    <line class="fiber" x1="0" y1="22" x2="28" y2="20"/>
+  </g>
+  <text class="item-name" x="80" y="152">Asbestos fibers</text>
+  <line class="arrow" x1="200" y1="148" x2="240" y2="148" marker-end="url(#arrow-selected)"/>
+  <text class="item-target" x="250" y="152">Mesothelioma</text>
+
+  <rect class="row-bg" x="20" y="172" width="360" height="38" rx="4"/>
+  <g transform="translate(50, 191)">
+    <circle class="virus" cx="0" cy="0" r="8"/>
+    <line class="virus-spike" x1="0" y1="-8" x2="0" y2="-13"/>
+    <line class="virus-spike" x1="6" y1="-6" x2="9" y2="-9"/>
+    <line class="virus-spike" x1="8" y1="0" x2="13" y2="0"/>
+    <line class="virus-spike" x1="6" y1="6" x2="9" y2="9"/>
+    <line class="virus-spike" x1="0" y1="8" x2="0" y2="13"/>
+    <line class="virus-spike" x1="-6" y1="6" x2="-9" y2="9"/>
+    <line class="virus-spike" x1="-8" y1="0" x2="-13" y2="0"/>
+    <line class="virus-spike" x1="-6" y1="-6" x2="-9" y2="-9"/>
+  </g>
+  <text class="item-name" x="80" y="196">HPV (virus)</text>
+  <line class="arrow" x1="200" y1="192" x2="240" y2="192" marker-end="url(#arrow-selected)"/>
+  <text class="item-target" x="250" y="196">Cervical cancer</text>
+
+  <rect class="row-bg" x="20" y="216" width="360" height="38" rx="4"/>
+  <g transform="translate(50, 224)">
+    <rect class="bottle-neck" x="-3" y="0" width="6" height="6"/>
+    <rect class="bottle" x="-7" y="6" width="14" height="22" rx="2"/>
+  </g>
+  <text class="item-name" x="80" y="240">Heavy alcohol use</text>
+  <line class="arrow" x1="200" y1="236" x2="240" y2="236" marker-end="url(#arrow-selected)"/>
+  <text class="item-target" x="250" y="240">Liver &amp; esophageal</text>
+</svg>` },
+  { from: 'copying_errors', to: 'mutation', label: 'causes',
+    desc: 'DNA copying is extraordinarily accurate — about one error per billion letters — but not perfect. Cells have proofreading and repair systems that catch most errors. The ones that escape become mutations. This is the "internal" source of mutations, as opposed to the "external" sources (mutagens).',
+    cardWidth: 440,
+    diagramCaption: 'DNA copying is not just one fast pass — it is a high-error first draft followed by two rounds of correction. The mutations that survive all three layers are the ones that actually accumulate in the genome.',
+    diagram: `
+<svg viewBox="0 0 400 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .stage-label { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .stage-bg { fill: rgba(255,255,255,0.04); stroke: rgba(255,255,255,0.1); }
+    .arrow-flow { stroke: #f4a261; stroke-width: 2; fill: none; }
+    .count { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .annotation { fill: #c8dce4; font: italic 10.5px sans-serif; text-anchor: middle; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Three layers catch errors. A few escape every layer.</text>
+
+  <rect class="stage-bg" x="10" y="40" width="100" height="160" rx="4"/>
+  <text class="stage-label" x="60" y="60">Errors made</text>
+  <g fill="#c1443a">
+    <circle cx="35" cy="85" r="5"/><circle cx="55" cy="80" r="5"/><circle cx="75" cy="88" r="5"/>
+    <circle cx="40" cy="105" r="5"/><circle cx="60" cy="100" r="5"/><circle cx="80" cy="108" r="5"/>
+    <circle cx="35" cy="125" r="5"/><circle cx="55" cy="120" r="5"/><circle cx="75" cy="128" r="5"/>
+    <circle cx="40" cy="145" r="5"/><circle cx="60" cy="140" r="5"/><circle cx="80" cy="148" r="5"/>
+  </g>
+  <text class="count" x="60" y="178">~1 per million</text>
+  <text class="annotation" x="60" y="192">letters copied</text>
+
+  <line class="arrow-flow" x1="115" y1="115" x2="125" y2="115" marker-end="url(#arrow-selected)"/>
+
+  <rect class="stage-bg" x="130" y="40" width="80" height="160" rx="4"/>
+  <text class="stage-label" x="170" y="60">Polymerase</text>
+  <text class="annotation" x="170" y="74">proofreading</text>
+  <g fill="#c1443a">
+    <circle cx="160" cy="105" r="5"/>
+    <circle cx="180" cy="100" r="5"/>
+    <circle cx="170" cy="125" r="5"/>
+  </g>
+  <text class="count" x="170" y="160">catches</text>
+  <text class="annotation" x="170" y="174">~99% live</text>
+
+  <line class="arrow-flow" x1="215" y1="115" x2="225" y2="115" marker-end="url(#arrow-selected)"/>
+
+  <rect class="stage-bg" x="230" y="40" width="80" height="160" rx="4"/>
+  <text class="stage-label" x="270" y="60">Mismatch</text>
+  <text class="annotation" x="270" y="74">repair</text>
+  <g fill="#c1443a">
+    <circle cx="270" cy="115" r="5"/>
+  </g>
+  <text class="count" x="270" y="160">catches</text>
+  <text class="annotation" x="270" y="174">most of the rest</text>
+
+  <line class="arrow-flow" x1="315" y1="115" x2="325" y2="115" marker-end="url(#arrow-selected)"/>
+
+  <rect class="stage-bg" x="330" y="40" width="60" height="160" rx="4"/>
+  <text class="stage-label" x="360" y="60">Mutation</text>
+  <g fill="#c1443a">
+    <circle cx="360" cy="115" r="5"/>
+  </g>
+  <text class="count" x="360" y="160">~1 in</text>
+  <text class="annotation" x="360" y="174">a billion</text>
+</svg>` },
+  { from: 'mutation', to: 'dna', label: 'is a change in',
+    desc: 'A mutation is, by definition, an alteration to DNA. It can be as small as one letter swapping for another (A becomes G), a letter being deleted, or a letter being inserted. Larger mutations can rearrange whole sections. The thing that makes it a "mutation" and not just "damage" is that it gets passed on when the cell divides.' },
+  { from: 'dna', to: 'genes', label: 'contains',
+    desc: 'DNA is the whole library. Genes are specific books within it. Only about 1-2% of human DNA is actually genes that code for proteins — the rest regulates when and where genes are used, or is left over from evolutionary history. When we talk about "the genome," we mean all the DNA; when we talk about "genes," we mean the functional sections.' },
+  { from: 'genes', to: 'central_dogma', label: 'expressed via',
+    desc: 'A gene by itself does nothing. It\'s just a sequence of DNA letters sitting in the nucleus. To do its job, the cell has to "express" it: transcribe it into mRNA, then translate the mRNA into a protein. This process — DNA → mRNA → protein — is how a gene becomes a working molecule that actually does something.' },
+  { from: 'mutation', to: 'genes', label: 'can alter',
+    desc: 'If a mutation lands in a gene, it can change the protein that gene codes for. Swap one letter, and you might swap one amino acid in the protein — which might change its shape, its function, or nothing at all. Mutations in non-gene DNA usually have no effect, which is why most mutations are silent.' },
+  { from: 'mutation', to: 'central_dogma', label: 'propagates through',
+    desc: 'A mutation starts as a letter change in DNA. When that DNA gets transcribed, the mRNA copy carries the change. When the mRNA gets translated, the protein gets built with the wrong amino acid. One letter wrong in DNA can become one wrong amino acid in a protein — which can mean the whole protein folds differently and stops working.',
+    cardWidth: 460,
+    diagramCaption: 'Sickle cell anemia is the textbook example: one letter changes (A → T), one amino acid changes (glutamic acid → valine), and the resulting hemoglobin warps red blood cells into the sickle shape.',
+    diagram: `
+<svg viewBox="0 0 440 360" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .stage-label { fill: #ffc987; font: bold 12px sans-serif; }
+    .step-arrow { stroke: #f4a261; stroke-width: 2; fill: none; }
+    .step-text { fill: #c8dce4; font: italic 11px sans-serif; }
+    .normal { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .mutant { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .normal-text { fill: white; font: bold 12px monospace; text-anchor: middle; }
+    .mutant-text { fill: white; font: bold 12px monospace; text-anchor: middle; }
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header-normal { fill: #a8d0cc; font: bold 11px sans-serif; }
+    .header-mutant { fill: #e76f51; font: bold 11px sans-serif; }
+    .protein-good { fill: #2a9d8f; stroke: #1d6e63; }
+    .protein-bad { fill: #c1443a; stroke: #8a2f28; }
+  </style>
+
+  <!-- Headers -->
+  <text class="header-normal" x="125" y="20" text-anchor="middle">NORMAL</text>
+  <text class="header-mutant" x="335" y="20" text-anchor="middle">WITH ONE MUTATION</text>
+
+  <!-- Stage 1: DNA -->
+  <text class="stage-label" x="10" y="50">1. DNA</text>
+  <!-- normal DNA: A T G G A G -->
+  <g>
+    <rect class="normal" x="50" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="61" y="76">A</text>
+    <rect class="normal" x="74" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="85" y="76">T</text>
+    <rect class="normal" x="98" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="109" y="76">G</text>
+    <rect class="normal" x="122" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="133" y="76">G</text>
+    <rect class="normal" x="146" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="157" y="76">A</text>
+    <rect class="normal" x="170" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="181" y="76">G</text>
+  </g>
+  <!-- mutant DNA: A T G G T G (one base flipped) -->
+  <g>
+    <rect class="normal" x="260" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="271" y="76">A</text>
+    <rect class="normal" x="284" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="295" y="76">T</text>
+    <rect class="normal" x="308" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="319" y="76">G</text>
+    <rect class="normal" x="332" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="343" y="76">G</text>
+    <rect class="mutant" x="356" y="60" width="22" height="22" rx="3"/><text class="mutant-text" x="367" y="76">T</text>
+    <rect class="normal" x="380" y="60" width="22" height="22" rx="3"/><text class="normal-text" x="391" y="76">G</text>
+  </g>
+  <text class="label" x="367" y="100" text-anchor="middle">↑ A → T</text>
+
+  <!-- Arrow down: transcription -->
+  <path class="step-arrow" d="M 121 115 L 121 140" marker-end="url(#arrow-connected)"/>
+  <text class="step-text" x="130" y="132">transcription</text>
+  <path class="step-arrow" d="M 331 115 L 331 140" marker-end="url(#arrow-connected)"/>
+  <text class="step-text" x="340" y="132">transcription</text>
+
+  <!-- Stage 2: mRNA -->
+  <text class="stage-label" x="10" y="160">2. mRNA</text>
+  <!-- normal mRNA: A U G G A G -->
+  <g>
+    <rect class="normal" x="50" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="61" y="186">A</text>
+    <rect class="normal" x="74" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="85" y="186">U</text>
+    <rect class="normal" x="98" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="109" y="186">G</text>
+    <rect class="normal" x="122" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="133" y="186">G</text>
+    <rect class="normal" x="146" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="157" y="186">A</text>
+    <rect class="normal" x="170" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="181" y="186">G</text>
+  </g>
+  <!-- mutant mRNA: A U G G U G -->
+  <g>
+    <rect class="normal" x="260" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="271" y="186">A</text>
+    <rect class="normal" x="284" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="295" y="186">U</text>
+    <rect class="normal" x="308" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="319" y="186">G</text>
+    <rect class="normal" x="332" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="343" y="186">G</text>
+    <rect class="mutant" x="356" y="170" width="22" height="22" rx="3"/><text class="mutant-text" x="367" y="186">U</text>
+    <rect class="normal" x="380" y="170" width="22" height="22" rx="3"/><text class="normal-text" x="391" y="186">G</text>
+  </g>
+  <!-- codon brackets -->
+  <path d="M 50 200 L 50 206 L 96 206 L 96 200" stroke="#a8c0ce" fill="none"/>
+  <text class="label" x="73" y="220" text-anchor="middle">codon 1</text>
+  <path d="M 122 200 L 122 206 L 192 206 L 192 200" stroke="#a8c0ce" fill="none"/>
+  <text class="label" x="157" y="220" text-anchor="middle">codon 2</text>
+  <path d="M 260 200 L 260 206 L 306 206 L 306 200" stroke="#a8c0ce" fill="none"/>
+  <text class="label" x="283" y="220" text-anchor="middle">codon 1</text>
+  <path d="M 332 200 L 332 206 L 402 206 L 402 200" stroke="#a8c0ce" fill="none"/>
+  <text class="label" x="367" y="220" text-anchor="middle">codon 2 (changed)</text>
+
+  <!-- Arrow down: translation -->
+  <path class="step-arrow" d="M 121 235 L 121 260" marker-end="url(#arrow-connected)"/>
+  <text class="step-text" x="130" y="252">translation</text>
+  <path class="step-arrow" d="M 331 235 L 331 260" marker-end="url(#arrow-connected)"/>
+  <text class="step-text" x="340" y="252">translation</text>
+
+  <!-- Stage 3: Protein (amino acids) -->
+  <text class="stage-label" x="10" y="280">3. Protein</text>
+  <!-- normal protein: 2 amino acids labeled -->
+  <circle class="protein-good" cx="73" cy="305" r="14"/>
+  <text class="normal-text" x="73" y="310" style="font-size:10px">Met</text>
+  <circle class="protein-good" cx="157" cy="305" r="14"/>
+  <text class="normal-text" x="157" y="310" style="font-size:9px">Glu</text>
+  <line stroke="#1d6e63" stroke-width="3" x1="87" y1="305" x2="143" y2="305"/>
+  <text class="label" x="115" y="340" text-anchor="middle">Healthy hemoglobin</text>
+
+  <!-- mutant protein -->
+  <circle class="protein-good" cx="283" cy="305" r="14"/>
+  <text class="normal-text" x="283" y="310" style="font-size:10px">Met</text>
+  <circle class="protein-bad" cx="367" cy="305" r="14"/>
+  <text class="mutant-text" x="367" y="310" style="font-size:9px">Val</text>
+  <line stroke="#8a2f28" stroke-width="3" x1="297" y1="305" x2="353" y2="305"/>
+  <text class="label" x="325" y="340" text-anchor="middle">Sickle hemoglobin</text>
+</svg>` },
+  { from: 'mitosis', to: 'copying_errors', label: 'creates chance of',
+    desc: 'Before a cell divides, it has to copy all of its DNA — about 3 billion letters in humans. Every copying event is another opportunity for a mistake. The cell catches most errors, but more divisions means more chances for something to slip through. This is the mechanical reason why mutations accumulate over a lifetime.',
+    cardWidth: 440,
+    diagramCaption: 'DNA copying is extraordinarily accurate per letter — but you do so many divisions over a lifetime that some errors are statistically guaranteed to escape. Mitosis does not "cause" errors so much as it gives them opportunities.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .division-bar { fill: #2a6f97; stroke: #4a6a7a; stroke-width: 1; }
+    .error-mark { fill: #c1443a; }
+    .chance-text { fill: #ffc987; font: bold 12px sans-serif; text-anchor: middle; }
+    .scale-label { fill: #c8dce4; font: bold 11px sans-serif; text-anchor: middle; }
+    .annotation { fill: #c8dce4; font: italic 10.5px sans-serif; text-anchor: middle; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Each division is a fresh roll of the dice</text>
+
+  <text class="scale-label" x="65" y="50">1 division</text>
+  <rect class="division-bar" x="40" y="60" width="50" height="20" rx="2"/>
+  <text class="annotation" x="65" y="100">probably perfect</text>
+  <text class="chance-text" x="65" y="120">~0% errors</text>
+
+  <text class="scale-label" x="200" y="50">100 divisions</text>
+  <g>
+    <rect class="division-bar" x="155" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="163" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="171" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="179" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="187" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="195" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="203" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="211" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="219" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="227" y="60" width="6" height="20"/>
+    <rect class="division-bar" x="235" y="60" width="6" height="20"/>
+  </g>
+  <text class="label" x="245" y="74">…</text>
+  <circle class="error-mark" cx="195" cy="70" r="3"/>
+  <text class="annotation" x="200" y="100">handful of errors</text>
+  <text class="chance-text" x="200" y="120">~1 escape</text>
+
+  <text class="scale-label" x="335" y="50">10,000 divisions</text>
+  <g>
+    <rect class="division-bar" x="290" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="294" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="298" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="302" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="306" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="310" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="314" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="318" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="322" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="326" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="330" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="334" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="338" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="342" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="346" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="350" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="354" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="358" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="362" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="366" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="370" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="374" y="60" width="3" height="20"/>
+    <rect class="division-bar" x="378" y="60" width="3" height="20"/>
+  </g>
+  <circle class="error-mark" cx="298" cy="70" r="3"/>
+  <circle class="error-mark" cx="318" cy="70" r="3"/>
+  <circle class="error-mark" cx="334" cy="70" r="3"/>
+  <circle class="error-mark" cx="350" cy="70" r="3"/>
+  <circle class="error-mark" cx="362" cy="70" r="3"/>
+  <circle class="error-mark" cx="375" cy="70" r="3"/>
+  <text class="annotation" x="335" y="100">errors guaranteed</text>
+  <text class="chance-text" x="335" y="120">many escape</text>
+
+  <text class="label" x="200" y="160" text-anchor="middle" style="font-style:italic">Each division is a tiny chance of error.</text>
+  <text class="label" x="200" y="178" text-anchor="middle" style="font-style:italic">Stack up enough and a few are inevitable.</text>
+  <text class="label" x="200" y="200" text-anchor="middle" style="fill:#ffc987;font-weight:bold">Your body does ~10 trillion mitoses per year.</text>
+</svg>` },
+  { from: 'mitosis', to: 'cancer', label: 'hijacked by',
+    desc: 'Mitosis is a normal, necessary process — your body does it constantly. Cancer is what happens when a cell does mitosis when and where it shouldn\'t. The process itself isn\'t broken; the signals telling the cell whether to run it are. Cancer takes a normal system and misuses it.',
+    cardWidth: 460,
+    diagramCaption: 'Cancer doesn\'t invent a new process — it hijacks the same mitosis machinery your body uses every second. The difference is whether the cell received a legitimate "divide" signal or is dividing on its own.',
+    diagram: `
+<svg viewBox="0 0 440 260" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header-good { fill: #2a9d8f; font: bold 12px sans-serif; }
+    .header-bad { fill: #c1443a; font: bold 12px sans-serif; }
+    .signal-good { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1.5; }
+    .signal-stop { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; }
+    .signal-broken { fill: #c1443a; stroke: #8a2f28; stroke-width: 1.5; opacity: 0.35; }
+    .signal-text { fill: white; font: bold 10px sans-serif; text-anchor: middle; }
+    .signal-text-faded { fill: white; font: bold 10px sans-serif; text-anchor: middle; opacity: 0.4; }
+    .cell { fill: #2a6f97; stroke: #6d92a8; stroke-width: 1.5; }
+    .cell-bad { fill: #c1443a; stroke: #e76f51; stroke-width: 1.5; }
+    .arrow-good { stroke: #2a9d8f; stroke-width: 2; fill: none; }
+    .arrow-bad { stroke: #c1443a; stroke-width: 2; fill: none; }
+    .strike { stroke: #c1443a; stroke-width: 3; fill: none; stroke-linecap: round; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); rx: 4; }
+    .broken-label { fill: #e76f51; font: italic bold 10px sans-serif; text-anchor: middle; }
+  </style>
+
+  <!-- ============ NORMAL PANEL ============ -->
+  <rect class="panel-bg" x="10" y="10" width="200" height="240"/>
+  <text class="header-good" x="110" y="30" text-anchor="middle">NORMAL MITOSIS</text>
+
+  <rect class="signal-good" x="70" y="48" width="80" height="22" rx="4"/>
+  <text class="signal-text" x="110" y="63">GO signal</text>
+  <path class="arrow-good" d="M 110 73 L 110 93" marker-end="url(#arrow-connected)"/>
+
+  <ellipse class="cell" cx="110" cy="118" rx="22" ry="20"/>
+  <path class="arrow-good" d="M 110 142 L 110 162" marker-end="url(#arrow-connected)"/>
+  <ellipse class="cell" cx="90" cy="182" rx="16" ry="14"/>
+  <ellipse class="cell" cx="130" cy="182" rx="16" ry="14"/>
+
+  <rect class="signal-stop" x="70" y="202" width="80" height="22" rx="4"/>
+  <text class="signal-text" x="110" y="217">STOP signal</text>
+  <text class="label" x="110" y="242" text-anchor="middle">Mitosis only when needed.</text>
+
+  <!-- ============ CANCER PANEL ============ -->
+  <rect class="panel-bg" x="230" y="10" width="200" height="240"/>
+  <text class="header-bad" x="330" y="30" text-anchor="middle">CANCER</text>
+
+  <!-- broken GO signal: box still there but faded, with strikethrough -->
+  <rect class="signal-broken" x="290" y="48" width="80" height="22" rx="4"/>
+  <text class="signal-text-faded" x="330" y="63">GO signal</text>
+  <line class="strike" x1="285" y1="48" x2="375" y2="70"/>
+  <text class="broken-label" x="330" y="84">stuck ON — cell goes anyway</text>
+
+  <path class="arrow-bad" d="M 330 92 L 330 106" marker-end="url(#arrow-selected)"/>
+
+  <ellipse class="cell-bad" cx="330" cy="130" rx="20" ry="18"/>
+  <path class="arrow-bad" d="M 330 152 L 330 166" marker-end="url(#arrow-selected)"/>
+  <ellipse class="cell-bad" cx="310" cy="184" rx="14" ry="12"/>
+  <ellipse class="cell-bad" cx="350" cy="184" rx="14" ry="12"/>
+
+  <!-- broken STOP signal: box faded with strikethrough -->
+  <rect class="signal-broken" x="290" y="202" width="80" height="22" rx="4"/>
+  <text class="signal-text-faded" x="330" y="217">STOP signal</text>
+  <line class="strike" x1="285" y1="202" x2="375" y2="224"/>
+  <text class="broken-label" x="330" y="242">brakes broken — cell ignores it</text>
+</svg>` },
+  { from: 'selection', to: 'evolution', label: 'drives',
+    desc: 'Evolution requires two things: variation (different individuals are different) and a filter (some variants survive and reproduce better than others). Mutation provides the variation; natural selection provides the filter. Without selection, mutations would accumulate randomly and nothing directional would happen. Selection is the steering wheel.',
+    cardWidth: 460,
+    diagramCaption: 'Selection does not push "forward." It pushes toward whatever the local pressure rewards. The same starting population, split into two environments, becomes two populations that look nothing alike. Repeat that across millions of years and you get the diversity of life on Earth.',
+    diagram: `
+<svg viewBox="0 0 420 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); }
+    .env-warm { fill: #c4783a; opacity: 0.2; }
+    .env-cold { fill: #2a6f97; opacity: 0.2; }
+    .small-fish { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 1; }
+    .big-fish { fill: #f4a261; stroke: #c4783a; stroke-width: 1; }
+    .env-label { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+    .gen-label { fill: #c8dce4; font: italic 10px sans-serif; text-anchor: middle; }
+  </style>
+
+  <text class="header" x="210" y="22" text-anchor="middle">Same ancestor + different pressures = divergence</text>
+
+  <rect class="panel-bg" x="155" y="35" width="110" height="55" rx="4"/>
+  <text class="env-label" x="210" y="52">Starting population</text>
+  <ellipse class="small-fish" cx="180" cy="72" rx="8" ry="5"/>
+  <ellipse class="big-fish" cx="200" cy="75" rx="10" ry="6"/>
+  <ellipse class="small-fish" cx="225" cy="71" rx="8" ry="5"/>
+  <ellipse class="big-fish" cx="245" cy="75" rx="10" ry="6"/>
+
+  <path class="arrow" d="M 195 95 L 130 130" marker-end="url(#arrow-selected)"/>
+  <path class="arrow" d="M 225 95 L 290 130" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="20" y="135" width="170" height="95" rx="4"/>
+  <rect class="env-warm" x="25" y="140" width="160" height="60"/>
+  <text class="env-label" x="105" y="155">Warm shallows</text>
+  <text class="label" x="105" y="170" text-anchor="middle" style="fill:#a8c0ce;font-style:italic">small fish hide better</text>
+  <ellipse class="small-fish" cx="50" cy="188" rx="8" ry="5"/>
+  <ellipse class="small-fish" cx="80" cy="184" rx="8" ry="5"/>
+  <ellipse class="small-fish" cx="110" cy="190" rx="8" ry="5"/>
+  <ellipse class="small-fish" cx="140" cy="186" rx="8" ry="5"/>
+  <ellipse class="small-fish" cx="170" cy="192" rx="8" ry="5"/>
+  <text class="gen-label" x="105" y="222">→ all small after many generations</text>
+
+  <rect class="panel-bg" x="230" y="135" width="170" height="95" rx="4"/>
+  <rect class="env-cold" x="235" y="140" width="160" height="60"/>
+  <text class="env-label" x="315" y="155">Cold deep water</text>
+  <text class="label" x="315" y="170" text-anchor="middle" style="fill:#a8c0ce;font-style:italic">bigger bodies hold heat</text>
+  <ellipse class="big-fish" cx="260" cy="188" rx="10" ry="6"/>
+  <ellipse class="big-fish" cx="295" cy="184" rx="10" ry="6"/>
+  <ellipse class="big-fish" cx="330" cy="190" rx="10" ry="6"/>
+  <ellipse class="big-fish" cx="365" cy="186" rx="10" ry="6"/>
+  <text class="gen-label" x="315" y="222">→ all big after many generations</text>
+</svg>` },
+  { from: 'selection', to: 'resistance', label: 'drives',
+    desc: 'Antibiotic resistance is natural selection sped up. The antibiotic is the filter: bacteria that can\'t resist it die, bacteria that can survive and reproduce. Within days, the whole population is descendants of the resistant ones. The antibiotic didn\'t cause the mutation — it just selected for bacteria that already happened to have it.',
+    cardWidth: 460,
+    diagramCaption: 'The antibiotic does not create resistance — it reveals the resistant bacteria that were already there, by killing everything else.',
+    diagram: `
+<svg viewBox="0 0 440 380" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .pnum { fill: #ffc987; font: bold 13px sans-serif; }
+    .ptitle { fill: #e8f0f4; font: 600 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.12); stroke-width: 1; rx: 4; }
+    .label { fill: #c8dce4; font: italic 11px sans-serif; }
+    .arrow-step { stroke: #ffc987; stroke-width: 2; fill: none; }
+    .susceptible { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1; }
+    .resistant { fill: #f4a261; stroke: #c4783a; stroke-width: 1.5; }
+    .dying { fill: #6d92a8; stroke: #4a6a7a; stroke-width: 1; opacity: 0.25; }
+    .x-mark { stroke: #c1443a; stroke-width: 1.5; }
+    .drug-band { fill: rgba(193, 68, 58, 0.12); stroke: #c1443a; stroke-width: 1; stroke-dasharray: 3 3; rx: 4; }
+    .drug-label { fill: #e76f51; font: bold 10px sans-serif; }
+  </style>
+
+  <!-- Panel 1: starting population -->
+  <rect class="panel-bg" x="10" y="10" width="200" height="160"/>
+  <text class="pnum" x="20" y="28">1</text>
+  <text class="ptitle" x="35" y="28">Starting population</text>
+  <!-- many susceptible bacteria, one resistant -->
+  <circle class="susceptible" cx="55" cy="60" r="6"/>
+  <circle class="susceptible" cx="80" cy="55" r="6"/>
+  <circle class="susceptible" cx="105" cy="65" r="6"/>
+  <circle class="susceptible" cx="130" cy="58" r="6"/>
+  <circle class="susceptible" cx="155" cy="62" r="6"/>
+  <circle class="susceptible" cx="180" cy="56" r="6"/>
+  <circle class="susceptible" cx="65" cy="85" r="6"/>
+  <circle class="resistant" cx="92" cy="88" r="7"/>
+  <circle class="susceptible" cx="120" cy="85" r="6"/>
+  <circle class="susceptible" cx="148" cy="90" r="6"/>
+  <circle class="susceptible" cx="175" cy="84" r="6"/>
+  <circle class="susceptible" cx="55" cy="115" r="6"/>
+  <circle class="susceptible" cx="82" cy="118" r="6"/>
+  <circle class="susceptible" cx="110" cy="113" r="6"/>
+  <circle class="susceptible" cx="138" cy="120" r="6"/>
+  <circle class="susceptible" cx="165" cy="115" r="6"/>
+  <circle class="susceptible" cx="190" cy="118" r="6"/>
+  <text class="label" x="20" y="153">One bacterium happens to have a</text>
+  <text class="label" x="20" y="166">mutation that resists the drug.</text>
+
+  <!-- Arrow 1 → 2 -->
+  <path class="arrow-step" d="M 215 90 L 235 90" marker-end="url(#arrow-selected)"/>
+
+  <!-- Panel 2: antibiotic added -->
+  <rect class="panel-bg" x="240" y="10" width="190" height="160"/>
+  <text class="pnum" x="250" y="28">2</text>
+  <text class="ptitle" x="265" y="28">Antibiotic added</text>
+  <rect class="drug-band" x="248" y="40" width="174" height="105"/>
+  <text class="drug-label" x="335" y="52" text-anchor="middle">ANTIBIOTIC</text>
+  <!-- dying susceptibles with X marks, one resistant survives -->
+  <g>
+    <circle class="dying" cx="275" cy="75" r="6"/>
+    <line class="x-mark" x1="270" y1="70" x2="280" y2="80"/><line class="x-mark" x1="280" y1="70" x2="270" y2="80"/>
+  </g>
+  <g>
+    <circle class="dying" cx="305" cy="78" r="6"/>
+    <line class="x-mark" x1="300" y1="73" x2="310" y2="83"/><line class="x-mark" x1="310" y1="73" x2="300" y2="83"/>
+  </g>
+  <g>
+    <circle class="dying" cx="335" cy="73" r="6"/>
+    <line class="x-mark" x1="330" y1="68" x2="340" y2="78"/><line class="x-mark" x1="340" y1="68" x2="330" y2="78"/>
+  </g>
+  <g>
+    <circle class="dying" cx="365" cy="76" r="6"/>
+    <line class="x-mark" x1="360" y1="71" x2="370" y2="81"/><line class="x-mark" x1="370" y1="71" x2="360" y2="81"/>
+  </g>
+  <g>
+    <circle class="dying" cx="395" cy="74" r="6"/>
+    <line class="x-mark" x1="390" y1="69" x2="400" y2="79"/><line class="x-mark" x1="400" y1="69" x2="390" y2="79"/>
+  </g>
+  <g>
+    <circle class="dying" cx="280" cy="105" r="6"/>
+    <line class="x-mark" x1="275" y1="100" x2="285" y2="110"/><line class="x-mark" x1="285" y1="100" x2="275" y2="110"/>
+  </g>
+  <circle class="resistant" cx="312" cy="108" r="7"/>
+  <g>
+    <circle class="dying" cx="345" cy="105" r="6"/>
+    <line class="x-mark" x1="340" y1="100" x2="350" y2="110"/><line class="x-mark" x1="350" y1="100" x2="340" y2="110"/>
+  </g>
+  <g>
+    <circle class="dying" cx="375" cy="108" r="6"/>
+    <line class="x-mark" x1="370" y1="103" x2="380" y2="113"/><line class="x-mark" x1="380" y1="103" x2="370" y2="113"/>
+  </g>
+  <g>
+    <circle class="dying" cx="395" cy="130" r="6"/>
+    <line class="x-mark" x1="390" y1="125" x2="400" y2="135"/><line class="x-mark" x1="400" y1="125" x2="390" y2="135"/>
+  </g>
+  <g>
+    <circle class="dying" cx="285" cy="135" r="6"/>
+    <line class="x-mark" x1="280" y1="130" x2="290" y2="140"/><line class="x-mark" x1="290" y1="130" x2="280" y2="140"/>
+  </g>
+  <g>
+    <circle class="dying" cx="345" cy="135" r="6"/>
+    <line class="x-mark" x1="340" y1="130" x2="350" y2="140"/><line class="x-mark" x1="350" y1="130" x2="340" y2="140"/>
+  </g>
+  <text class="label" x="248" y="158">Susceptibles die. Resistant survives.</text>
+
+  <!-- Arrow 2 → 3 (down to row 2) -->
+  <path class="arrow-step" d="M 335 178 L 335 198" marker-end="url(#arrow-selected)"/>
+
+  <!-- Panel 3: only survivor -->
+  <rect class="panel-bg" x="240" y="205" width="190" height="160"/>
+  <text class="pnum" x="250" y="223">3</text>
+  <text class="ptitle" x="265" y="223">Only survivors reproduce</text>
+  <circle class="resistant" cx="335" cy="270" r="9"/>
+  <text class="label" x="335" y="295" text-anchor="middle">She divides...</text>
+  <circle class="resistant" cx="310" cy="320" r="7"/>
+  <circle class="resistant" cx="335" cy="318" r="7"/>
+  <circle class="resistant" cx="360" cy="322" r="7"/>
+  <text class="label" x="248" y="350">...passing on the resistance gene.</text>
+
+  <!-- Arrow 3 → 4 (left) -->
+  <path class="arrow-step" d="M 235 285 L 215 285" marker-end="url(#arrow-selected)"/>
+
+  <!-- Panel 4: new resistant population -->
+  <rect class="panel-bg" x="10" y="205" width="200" height="160"/>
+  <text class="pnum" x="20" y="223">4</text>
+  <text class="ptitle" x="35" y="223">Days later: new population</text>
+  <circle class="resistant" cx="55" cy="255" r="6"/>
+  <circle class="resistant" cx="80" cy="250" r="6"/>
+  <circle class="resistant" cx="105" cy="260" r="6"/>
+  <circle class="resistant" cx="130" cy="253" r="6"/>
+  <circle class="resistant" cx="155" cy="257" r="6"/>
+  <circle class="resistant" cx="180" cy="251" r="6"/>
+  <circle class="resistant" cx="65" cy="280" r="6"/>
+  <circle class="resistant" cx="92" cy="283" r="6"/>
+  <circle class="resistant" cx="120" cy="280" r="6"/>
+  <circle class="resistant" cx="148" cy="285" r="6"/>
+  <circle class="resistant" cx="175" cy="279" r="6"/>
+  <circle class="resistant" cx="55" cy="310" r="6"/>
+  <circle class="resistant" cx="82" cy="313" r="6"/>
+  <circle class="resistant" cx="110" cy="308" r="6"/>
+  <circle class="resistant" cx="138" cy="315" r="6"/>
+  <circle class="resistant" cx="165" cy="310" r="6"/>
+  <circle class="resistant" cx="190" cy="313" r="6"/>
+  <text class="label" x="20" y="350">All resistant. Antibiotic now useless.</text>
+</svg>` },
+  { from: 'selection', to: 'cancer', label: 'acts on',
+    desc: 'This is the unsettling one. Inside a single tumor, cancer cells are genetically varied (mutations keep happening as they divide). Some divide faster, some tolerate low oxygen, some resist chemotherapy. The ones that survive whatever pressure they\'re under leave more descendants. A tumor is a tiny, fast-evolving ecosystem inside a body.',
+    cardWidth: 460,
+    diagramCaption: 'Inside a single tumor, mutation keeps generating new clones. Some divide faster, some survive low oxygen, some happen to resist whatever drug shows up. Chemo is the selection pressure — and just like with antibiotics, the survivors take over. This is why tumors so often come back resistant.',
+    diagram: `
+<svg viewBox="0 0 420 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); }
+    .clone-a { fill: #c1443a; stroke: #8a2f28; stroke-width: 1; }
+    .clone-b { fill: #f4a261; stroke: #c4783a; stroke-width: 1; }
+    .clone-c { fill: #7b4fa8; stroke: #4d2e6e; stroke-width: 1; }
+    .clone-d { fill: #2a6f97; stroke: #1d4f6e; stroke-width: 1; }
+    .dying { opacity: 0.25; }
+    .x-mark { stroke: #c1443a; stroke-width: 1.5; }
+    .chemo-band { fill: rgba(193,68,58,0.15); stroke: #c1443a; stroke-width: 1; stroke-dasharray: 3 3; }
+    .chemo-label { fill: #e76f51; font: bold 10px sans-serif; }
+    .panel-title { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+  </style>
+
+  <text class="header" x="210" y="22" text-anchor="middle">Tumors are tiny evolving ecosystems</text>
+
+  <rect class="panel-bg" x="10" y="40" width="180" height="180" rx="4"/>
+  <text class="panel-title" x="100" y="58">Tumor (mixed clones)</text>
+  <ellipse class="clone-a" cx="40" cy="90" rx="8" ry="7"/>
+  <ellipse class="clone-b" cx="62" cy="85" rx="8" ry="7"/>
+  <ellipse class="clone-a" cx="85" cy="92" rx="8" ry="7"/>
+  <ellipse class="clone-c" cx="108" cy="86" rx="8" ry="7"/>
+  <ellipse class="clone-b" cx="130" cy="92" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="155" cy="88" rx="8" ry="7"/>
+  <ellipse class="clone-c" cx="45" cy="115" rx="8" ry="7"/>
+  <ellipse class="clone-a" cx="68" cy="118" rx="8" ry="7"/>
+  <ellipse class="clone-b" cx="92" cy="113" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="115" cy="118" rx="8" ry="7"/>
+  <ellipse class="clone-a" cx="138" cy="115" rx="8" ry="7"/>
+  <ellipse class="clone-c" cx="160" cy="120" rx="8" ry="7"/>
+  <ellipse class="clone-b" cx="40" cy="142" rx="8" ry="7"/>
+  <ellipse class="clone-c" cx="65" cy="138" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="90" cy="143" rx="8" ry="7"/>
+  <ellipse class="clone-a" cx="115" cy="140" rx="8" ry="7"/>
+  <ellipse class="clone-b" cx="140" cy="143" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="162" cy="140" rx="8" ry="7"/>
+  <text class="label" x="100" y="180" text-anchor="middle">Each color = a genetically</text>
+  <text class="label" x="100" y="194" text-anchor="middle">different "clone" of cells.</text>
+  <text class="label" x="100" y="208" text-anchor="middle">Mutation keeps creating more.</text>
+
+  <line class="arrow" x1="195" y1="130" x2="225" y2="130" marker-end="url(#arrow-selected)"/>
+  <text class="label" x="210" y="120" text-anchor="middle" style="fill:#ffc987">chemo</text>
+
+  <rect class="panel-bg" x="230" y="40" width="180" height="180" rx="4"/>
+  <text class="panel-title" x="320" y="58">After chemotherapy</text>
+  <rect class="chemo-band" x="240" y="65" width="160" height="100" rx="3"/>
+  <text class="chemo-label" x="320" y="78" text-anchor="middle">CHEMO PRESSURE</text>
+  <g class="dying">
+    <ellipse class="clone-a" cx="260" cy="100" rx="8" ry="7"/>
+    <line class="x-mark" x1="254" y1="94" x2="266" y2="106"/><line class="x-mark" x1="266" y1="94" x2="254" y2="106"/>
+  </g>
+  <g class="dying">
+    <ellipse class="clone-b" cx="285" cy="98" rx="8" ry="7"/>
+    <line class="x-mark" x1="279" y1="92" x2="291" y2="104"/><line class="x-mark" x1="291" y1="92" x2="279" y2="104"/>
+  </g>
+  <g class="dying">
+    <ellipse class="clone-a" cx="310" cy="102" rx="8" ry="7"/>
+    <line class="x-mark" x1="304" y1="96" x2="316" y2="108"/><line class="x-mark" x1="316" y1="96" x2="304" y2="108"/>
+  </g>
+  <g class="dying">
+    <ellipse class="clone-c" cx="335" cy="98" rx="8" ry="7"/>
+    <line class="x-mark" x1="329" y1="92" x2="341" y2="104"/><line class="x-mark" x1="341" y1="92" x2="329" y2="104"/>
+  </g>
+  <ellipse class="clone-d" cx="360" cy="100" rx="8" ry="7"/>
+  <g class="dying">
+    <ellipse class="clone-b" cx="385" cy="102" rx="8" ry="7"/>
+    <line class="x-mark" x1="379" y1="96" x2="391" y2="108"/><line class="x-mark" x1="391" y1="96" x2="379" y2="108"/>
+  </g>
+  <g class="dying">
+    <ellipse class="clone-c" cx="270" cy="125" rx="8" ry="7"/>
+    <line class="x-mark" x1="264" y1="119" x2="276" y2="131"/><line class="x-mark" x1="276" y1="119" x2="264" y2="131"/>
+  </g>
+  <ellipse class="clone-d" cx="300" cy="128" rx="8" ry="7"/>
+  <g class="dying">
+    <ellipse class="clone-a" cx="328" cy="125" rx="8" ry="7"/>
+    <line class="x-mark" x1="322" y1="119" x2="334" y2="131"/><line class="x-mark" x1="334" y1="119" x2="322" y2="131"/>
+  </g>
+  <ellipse class="clone-d" cx="358" cy="130" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="385" cy="125" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="290" cy="152" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="320" cy="155" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="350" cy="152" rx="8" ry="7"/>
+  <ellipse class="clone-d" cx="380" cy="155" rx="8" ry="7"/>
+  <text class="label" x="320" y="185" text-anchor="middle">One clone happened to be</text>
+  <text class="label" x="320" y="199" text-anchor="middle">resistant. Now it's the</text>
+  <text class="label" x="320" y="213" text-anchor="middle">whole tumor.</text>
+</svg>` },
+  { from: 'mutation', to: 'oncogenes', label: 'creates',
+    desc: 'An oncogene doesn\'t exist as its own separate gene — it\'s a proto-oncogene that has been mutated into an always-on version. The mutation is what converts one into the other. A single specific mutation can be enough: change one letter in a proto-oncogene like RAS, and the cell starts dividing when it shouldn\'t.' },
+  { from: 'mutation', to: 'tumor_suppressors', label: 'breaks',
+    desc: 'Tumor suppressors are genes whose job is to say "STOP dividing" or "repair this damage" or "destroy this cell if it\'s unsafe." A mutation that breaks a tumor suppressor removes a safety system. The most famous tumor suppressor is TP53, sometimes called "the guardian of the genome" — it\'s mutated in roughly half of all human cancers.',
+    cardWidth: 440,
+    diagramCaption: 'You have two copies of every tumor suppressor gene — one from each parent. Both have to break before the safety system fails. This is why most cancer takes years to develop: it is waiting for two specific rare mutations to land in the same gene in the same cell.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); }
+    .copy-good { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 2; }
+    .copy-broken { fill: #c1443a; stroke: #8a2f28; stroke-width: 2; }
+    .copy-text { fill: white; font: bold 11px sans-serif; text-anchor: middle; }
+    .panel-title { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .verdict-safe { fill: #2a9d8f; font: bold 12px sans-serif; text-anchor: middle; }
+    .verdict-bad { fill: #c1443a; font: bold 12px sans-serif; text-anchor: middle; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Two-hit hypothesis: both copies must break</text>
+
+  <rect class="panel-bg" x="10" y="40" width="120" height="170" rx="4"/>
+  <text class="panel-title" x="70" y="58">0 hits</text>
+  <rect class="copy-good" x="30" y="80" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="47" y="105">OK</text>
+  <rect class="copy-good" x="75" y="80" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="92" y="105">OK</text>
+  <text class="label" x="70" y="140" text-anchor="middle">copy 1 + copy 2</text>
+  <text class="label" x="70" y="154" text-anchor="middle">(mom + dad)</text>
+  <text class="verdict-safe" x="70" y="185">Safe</text>
+  <text class="label" x="70" y="200" text-anchor="middle">brakes work</text>
+
+  <line class="arrow" x1="135" y1="125" x2="148" y2="125" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="150" y="40" width="120" height="170" rx="4"/>
+  <text class="panel-title" x="210" y="58">1 hit</text>
+  <rect class="copy-broken" x="170" y="80" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="187" y="105">✗</text>
+  <rect class="copy-good" x="215" y="80" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="232" y="105">OK</text>
+  <text class="label" x="210" y="140" text-anchor="middle">one mutation,</text>
+  <text class="label" x="210" y="154" text-anchor="middle">backup still works</text>
+  <text class="verdict-safe" x="210" y="185">Still safe</text>
+  <text class="label" x="210" y="200" text-anchor="middle">backup intact</text>
+
+  <line class="arrow" x1="275" y1="125" x2="288" y2="125" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="290" y="40" width="100" height="170" rx="4"/>
+  <text class="panel-title" x="340" y="58">2 hits</text>
+  <rect class="copy-broken" x="305" y="80" width="32" height="40" rx="4"/>
+  <text class="copy-text" x="321" y="105">✗</text>
+  <rect class="copy-broken" x="343" y="80" width="32" height="40" rx="4"/>
+  <text class="copy-text" x="359" y="105">✗</text>
+  <text class="label" x="340" y="140" text-anchor="middle">second mutation</text>
+  <text class="label" x="340" y="154" text-anchor="middle">knocks out backup</text>
+  <text class="verdict-bad" x="340" y="185">Cancer risk</text>
+  <text class="label" x="340" y="200" text-anchor="middle">no brakes left</text>
+</svg>` },
+  { from: 'oncogenes', to: 'cancer', label: 'contributes to',
+    desc: '"Contributes to" not "causes" — because one oncogene alone usually isn\'t enough. Cells have multiple backup systems. Cancer typically requires an oncogene (stuck "go" signal) AND a broken tumor suppressor (broken "stop" signal) AND sometimes more mutations on top of that. Cancer is a multi-hit process.',
+    cardWidth: 440,
+    diagramCaption: 'Cells have multiple independent safety systems. A single oncogene mutation gets the cell shouting "divide!" — but the brakes still work, repair still works, the cell-suicide program still works. Cancer needs five to seven of these systems broken in the same cell. That is why it usually takes years.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); }
+    .panel-title { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .check-good { fill: #2a9d8f; }
+    .check-bad { fill: #c1443a; }
+    .req-text { fill: #c8dce4; font: 11px sans-serif; }
+    .verdict-safe { fill: #2a9d8f; font: bold 13px sans-serif; text-anchor: middle; }
+    .verdict-bad { fill: #c1443a; font: bold 13px sans-serif; text-anchor: middle; }
+    .arrow { stroke: #ffc987; stroke-width: 2; fill: none; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">One oncogene alone is not enough</text>
+
+  <rect class="panel-bg" x="10" y="40" width="180" height="170" rx="4"/>
+  <text class="panel-title" x="100" y="58">Just an oncogene</text>
+
+  <circle class="check-bad" cx="30" cy="85" r="6"/>
+  <text class="req-text" x="45" y="89">stuck "go" signal (oncogene)</text>
+
+  <circle class="check-good" cx="30" cy="110" r="6"/>
+  <text class="req-text" x="45" y="114">"stop" signal still works</text>
+
+  <circle class="check-good" cx="30" cy="135" r="6"/>
+  <text class="req-text" x="45" y="139">DNA repair still works</text>
+
+  <circle class="check-good" cx="30" cy="160" r="6"/>
+  <text class="req-text" x="45" y="164">cell-suicide still works</text>
+
+  <text class="verdict-safe" x="100" y="195">No cancer</text>
+
+  <line class="arrow" x1="195" y1="125" x2="215" y2="125" marker-end="url(#arrow-selected)"/>
+
+  <rect class="panel-bg" x="220" y="40" width="170" height="170" rx="4"/>
+  <text class="panel-title" x="305" y="58">Multiple hits</text>
+
+  <circle class="check-bad" cx="240" cy="85" r="6"/>
+  <text class="req-text" x="255" y="89">stuck "go" signal</text>
+
+  <circle class="check-bad" cx="240" cy="110" r="6"/>
+  <text class="req-text" x="255" y="114">"stop" signal broken</text>
+
+  <circle class="check-bad" cx="240" cy="135" r="6"/>
+  <text class="req-text" x="255" y="139">DNA repair broken</text>
+
+  <circle class="check-bad" cx="240" cy="160" r="6"/>
+  <text class="req-text" x="255" y="164">cell-suicide broken</text>
+
+  <text class="verdict-bad" x="305" y="195">Cancer</text>
+</svg>` },
+  { from: 'tumor_suppressors', to: 'cancer', label: 'contributes to',
+    desc: 'Losing a tumor suppressor alone is often not enough to cause cancer, because other tumor suppressors are still working. But each one lost is one less brake on the car. Some people inherit one broken copy of a tumor suppressor gene (like BRCA1/2), which means they need only one more mutation in the other copy — giving them much higher cancer risk.',
+    cardWidth: 440,
+    diagramCaption: 'Inherited mutations in tumor suppressor genes (most famously BRCA1 and BRCA2) mean you are born one mutation closer to cancer than everyone else. The other copy still works — you do not have cancer — but it only takes one more random mutation to take it out.',
+    diagram: `
+<svg viewBox="0 0 400 220" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .header { fill: #ffc987; font: bold 12px sans-serif; }
+    .panel-bg { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.1); }
+    .copy-good { fill: #2a9d8f; stroke: #1d6e63; stroke-width: 2; }
+    .copy-broken { fill: #c1443a; stroke: #8a2f28; stroke-width: 2; }
+    .copy-text { fill: white; font: bold 11px sans-serif; text-anchor: middle; }
+    .panel-title { fill: #ffc987; font: bold 11px sans-serif; text-anchor: middle; }
+    .hits-needed { fill: #ffc987; font: bold 14px sans-serif; text-anchor: middle; }
+    .small-label { fill: #c8dce4; font: italic 10.5px sans-serif; text-anchor: middle; }
+  </style>
+
+  <text class="header" x="200" y="22" text-anchor="middle">Inherited risk: born with one copy already broken</text>
+
+  <rect class="panel-bg" x="10" y="40" width="180" height="170" rx="4"/>
+  <text class="panel-title" x="100" y="58">Typical person</text>
+  <text class="small-label" x="100" y="74">at birth:</text>
+  <rect class="copy-good" x="55" y="84" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="72" y="109">OK</text>
+  <rect class="copy-good" x="105" y="84" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="122" y="109">OK</text>
+  <text class="small-label" x="100" y="148">needs:</text>
+  <text class="hits-needed" x="100" y="170">2 hits</text>
+  <text class="small-label" x="100" y="190">in same gene, same cell</text>
+  <text class="small-label" x="100" y="203" style="fill:#ffc987">→ rare in a lifetime</text>
+
+  <rect class="panel-bg" x="210" y="40" width="180" height="170" rx="4"/>
+  <text class="panel-title" x="300" y="58">BRCA1/2 carrier</text>
+  <text class="small-label" x="300" y="74">at birth:</text>
+  <rect class="copy-broken" x="255" y="84" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="272" y="109">✗</text>
+  <rect class="copy-good" x="305" y="84" width="35" height="40" rx="4"/>
+  <text class="copy-text" x="322" y="109">OK</text>
+  <text class="small-label" x="300" y="148">needs:</text>
+  <text class="hits-needed" x="300" y="170" style="fill:#c1443a">1 hit</text>
+  <text class="small-label" x="300" y="190">in the remaining good copy</text>
+  <text class="small-label" x="300" y="203" style="fill:#e76f51">→ much higher lifetime risk</text>
+</svg>` },
+  { from: 'mutation', to: 'aging', label: 'accumulates as',
+    desc: 'Aging is partly the slow accumulation of damage and errors in cells over time. Mutations are one major category of that accumulation. A young cell\'s DNA is relatively pristine; an old cell\'s DNA has been copied thousands of times and bears the scars. This is one piece of why aging looks the way it does at the cellular level.' },
+  { from: 'aging', to: 'cancer', label: 'raises risk of',
+    desc: 'The longer you\'ve been alive, the more cell divisions have happened in your body, and the more chances something has had to go wrong in exactly the wrong combination of genes. Cancer rates rise sharply after age 50 for this reason. It\'s not that aging "causes" cancer — it\'s that time provides the opportunity for enough mutations to pile up.',
+    cardWidth: 420,
+    diagramCaption: 'Cancer needs multiple specific mutations in the same cell — usually 5 to 7 of them. Each mutation is rare. The chance of accumulating all of them goes up dramatically with time.',
+    diagram: `
+<svg viewBox="0 0 400 240" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { fill: #c8dce4; font: 11px sans-serif; }
+    .axis-label { fill: #ffc987; font: bold 11px sans-serif; }
+    .axis { stroke: #6d92a8; stroke-width: 1.5; }
+    .grid { stroke: rgba(255,255,255,0.08); stroke-width: 1; }
+    .curve { stroke: #c1443a; stroke-width: 3; fill: none; }
+    .curve-fill { fill: #c1443a; opacity: 0.15; }
+    .tick { stroke: #6d92a8; stroke-width: 1; }
+    .tick-label { fill: #c8dce4; font: 10px sans-serif; text-anchor: middle; }
+    .annotation { fill: #ffc987; font: italic 11px sans-serif; }
+  </style>
+
+  <!-- title -->
+  <text class="axis-label" x="200" y="20" text-anchor="middle">Cancer incidence rises sharply with age</text>
+
+  <!-- y-axis -->
+  <line class="axis" x1="60" y1="40" x2="60" y2="200"/>
+  <text class="axis-label" x="30" y="80" transform="rotate(-90 30 80)">cases per year</text>
+
+  <!-- x-axis -->
+  <line class="axis" x1="60" y1="200" x2="370" y2="200"/>
+  <text class="axis-label" x="215" y="230" text-anchor="middle">age (years)</text>
+
+  <!-- gridlines -->
+  <line class="grid" x1="60" y1="160" x2="370" y2="160"/>
+  <line class="grid" x1="60" y1="120" x2="370" y2="120"/>
+  <line class="grid" x1="60" y1="80" x2="370" y2="80"/>
+
+  <!-- x ticks: 0, 20, 40, 60, 80 -->
+  <line class="tick" x1="60" y1="200" x2="60" y2="205"/><text class="tick-label" x="60" y="218">0</text>
+  <line class="tick" x1="138" y1="200" x2="138" y2="205"/><text class="tick-label" x="138" y="218">20</text>
+  <line class="tick" x1="215" y1="200" x2="215" y2="205"/><text class="tick-label" x="215" y="218">40</text>
+  <line class="tick" x1="293" y1="200" x2="293" y2="205"/><text class="tick-label" x="293" y="218">60</text>
+  <line class="tick" x1="370" y1="200" x2="370" y2="205"/><text class="tick-label" x="370" y="218">80</text>
+
+  <!-- exponential-ish curve, fill below -->
+  <path class="curve-fill" d="M 60 198 Q 138 195, 215 178 T 293 110 Q 330 70, 370 50 L 370 200 L 60 200 Z"/>
+  <path class="curve" d="M 60 198 Q 138 195, 215 178 T 293 110 Q 330 70, 370 50"/>
+
+  <!-- annotation arrow at age 50ish -->
+  <path d="M 200 75 L 245 130" stroke="#ffc987" stroke-width="1.5" fill="none" marker-end="url(#arrow-selected)"/>
+  <text class="annotation" x="195" y="68" text-anchor="end">Sharp rise after ~50</text>
+</svg>` },
+  { from: 'mutation', to: 'resistance', label: 'enables',
+    desc: 'Antibiotic resistance comes from mutations in bacterial DNA that happen to make a bacterium less vulnerable to a drug. Maybe the mutation changes the shape of a protein the antibiotic targets, so the drug can\'t bind. Maybe it turns on a pump that ejects the drug. Without mutation providing the variation, there\'d be nothing for the antibiotic to "select" from.' },
+  { from: 'mutation', to: 'evolution', label: 'is raw material for',
+    desc: 'Evolution can\'t happen without variation, and variation ultimately comes from mutation. Without mutations, every organism would be identical to its ancestors forever. The fact that DNA copying is imperfect — that mutations keep appearing — is what allows life to change over time. Mutation is the engine; selection is the steering.' },
+];
+
+const svgNS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('svg');
+const edgesG = document.getElementById('edges');
+const hitsG = document.getElementById('edge-hits');
+const labelsG = document.getElementById('edge-labels');
+const tethersG = document.getElementById('tethers');
+const nodesG = document.getElementById('nodes');
+const overlaysG = document.getElementById('overlays');
+
+let W = window.innerWidth;
+let H = window.innerHeight;
+
+const nodes = rawNodes.map((n, i) => {
+  const isHub = n.type === 'hub';
+  const angle = (i / rawNodes.length) * Math.PI * 2;
+  const ring = isHub ? 0 : 260;
+  return {
+    ...n,
+    x: W/2 + Math.cos(angle) * ring + (Math.random()-0.5)*30,
+    y: H/2 + Math.sin(angle) * ring + (Math.random()-0.5)*30,
+    vx: 0, vy: 0,
+    pinned: isHub,
+  };
+});
+const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]));
+const edges = rawEdges.map((e, i) => ({ ...e, id: 'e' + i, a: nodeMap[e.from], b: nodeMap[e.to] }));
+const edgeMap = Object.fromEntries(edges.map(e => [e.id, e]));
+
+const adjacency = {};
+nodes.forEach(n => adjacency[n.id] = new Set());
+edges.forEach(e => { adjacency[e.from].add(e.to); adjacency[e.to].add(e.from); });
+
+const edgeEls = edges.map(e => {
+  const line = document.createElementNS(svgNS, 'line');
+  line.setAttribute('class', 'edge');
+  line.setAttribute('marker-end', 'url(#arrow)');
+  line.dataset.eid = e.id;
+  line.dataset.from = e.from; line.dataset.to = e.to;
+  edgesG.appendChild(line);
+  return line;
+});
+
+// invisible clickable hitboxes
+const hitEls = edges.map(e => {
+  const hit = document.createElementNS(svgNS, 'line');
+  hit.setAttribute('class', 'edge-hit');
+  hit.dataset.eid = e.id;
+  hitsG.appendChild(hit);
+  return hit;
+});
+
+const labelEls = [];
+const labelBgEls = [];
+edges.forEach(e => {
+  // background pill
+  const bg = document.createElementNS(svgNS, 'rect');
+  bg.setAttribute('class', 'edge-label-bg');
+  bg.dataset.eid = e.id;
+  bg.dataset.from = e.from; bg.dataset.to = e.to;
+  labelsG.appendChild(bg);
+  labelBgEls.push(bg);
+
+  // text
+  const t = document.createElementNS(svgNS, 'text');
+  t.setAttribute('class', 'edge-label');
+  t.setAttribute('text-anchor', 'middle');
+  t.dataset.eid = e.id;
+  t.dataset.from = e.from; t.dataset.to = e.to;
+  t.textContent = e.label;
+  labelsG.appendChild(t);
+  labelEls.push(t);
+});
+
+const nodeEls = nodes.map(n => {
+  const g = document.createElementNS(svgNS, 'g');
+  g.setAttribute('class', 'node ' + n.type);
+  g.dataset.id = n.id;
+  const c = document.createElementNS(svgNS, 'circle');
+  c.setAttribute('r', n.r);
+  g.appendChild(c);
+
+  const words = n.label.split(' ');
+  const lines = [];
+  if (n.label.length <= 11 || words.length === 1) {
+    lines.push(n.label);
+  } else {
+    let cur = words[0];
+    for (let i = 1; i < words.length; i++) {
+      if ((cur + ' ' + words[i]).length <= 14) cur += ' ' + words[i];
+      else { lines.push(cur); cur = words[i]; }
+    }
+    lines.push(cur);
+  }
+  const fs = n.type === 'hub' ? 18 : 14;
+  const lh = fs + 3;
+  const startY = -((lines.length - 1) * lh) / 2;
+  lines.forEach((ln, i) => {
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', 0); t.setAttribute('y', startY + i*lh);
+    t.setAttribute('font-size', fs);
+    t.textContent = ln;
+    g.appendChild(t);
+  });
+  nodesG.appendChild(g);
+  return g;
+});
+
+const REPULSION = 18000;
+const SPRING = 0.01;
+const SPRING_LEN = 180;
+const CENTER_PULL = 0.002;
+const DAMP = 0.82;
+const CARD_REPULSION = 50000;
+
+let activeCards = []; // each: { kind: 'node'|'edge', id, el, tether, anchorX(), anchorY(), x, y, w, h, settled }
+
+function step() {
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    if (a.pinned || a.dragging) continue;
+    let fx = 0, fy = 0;
+
+    for (let j = 0; j < nodes.length; j++) {
+      if (i === j) continue;
+      const b = nodes[j];
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const d2 = dx*dx + dy*dy + 0.01;
+      const d = Math.sqrt(d2);
+      const f = REPULSION / d2;
+      fx += (dx/d) * f;
+      fy += (dy/d) * f;
+    }
+
+    for (const card of activeCards) {
+      const cx = card.x + card.w/2, cy = card.y + card.h/2;
+      const dx = a.x - cx, dy = a.y - cy;
+      const d2 = dx*dx + dy*dy + 0.01;
+      const d = Math.sqrt(d2);
+      const f = CARD_REPULSION / d2;
+      fx += (dx/d) * f;
+      fy += (dy/d) * f;
+    }
+
+    for (const e of edges) {
+      let other = null;
+      if (e.from === a.id) other = e.b;
+      else if (e.to === a.id) other = e.a;
+      if (!other) continue;
+      const dx = other.x - a.x, dy = other.y - a.y;
+      const d = Math.sqrt(dx*dx + dy*dy) || 1;
+      const disp = d - SPRING_LEN;
+      fx += (dx/d) * disp * SPRING;
+      fy += (dy/d) * disp * SPRING;
+    }
+
+    fx += (W/2 - a.x) * CENTER_PULL;
+    fy += (H/2 - a.y) * CENTER_PULL;
+
+    a.vx = (a.vx + fx) * DAMP;
+    a.vy = (a.vy + fy) * DAMP;
+    a.x += a.vx;
+    a.y += a.vy;
+
+    const pad = a.r + 10;
+    if (a.x < pad) { a.x = pad; a.vx = 0; }
+    if (a.x > W - pad) { a.x = W - pad; a.vx = 0; }
+    if (a.y < pad + 40) { a.y = pad + 40; a.vy = 0; }
+    if (a.y > H - pad) { a.y = H - pad; a.vy = 0; }
+  }
+
+  for (const card of activeCards) {
+    const ax = card.anchorX(), ay = card.anchorY();
+
+    if (!card.settled) {
+      let bestAngle = 0, bestScore = -Infinity;
+      for (let a = 0; a < Math.PI*2; a += Math.PI/8) {
+        const tx = ax + Math.cos(a) * 200;
+        const ty = ay + Math.sin(a) * 160;
+        let s = 0;
+        for (const n of nodes) {
+          const dx = tx - n.x, dy = ty - n.y;
+          s += Math.sqrt(dx*dx + dy*dy);
+        }
+        if (tx < 150 || tx > W - 300) s -= 500;
+        if (ty < 80 || ty > H - 200) s -= 500;
+        if (s > bestScore) { bestScore = s; bestAngle = a; }
+      }
+      card.targetX = ax + Math.cos(bestAngle) * 40 - card.w/2;
+      card.targetY = ay + Math.sin(bestAngle) * 40 - card.h/2;
+      card.targetX = Math.max(10, Math.min(W - card.w - 10, card.targetX));
+      card.targetY = Math.max(70, Math.min(H - card.h - 10, card.targetY));
+      card.settled = true;
+    }
+    card.x += (card.targetX - card.x) * 0.15;
+    card.y += (card.targetY - card.y) * 0.15;
+    card.el.style.transform = `translate(${card.x}px, ${card.y}px)`;
+
+    const cx = card.x + card.w/2, cy = card.y + card.h/2;
+    const dx = ax - cx, dy = ay - cy;
+    const absdx = Math.abs(dx) || 0.1, absdy = Math.abs(dy) || 0.1;
+    let tx, ty;
+    if (absdx/card.w > absdy/card.h) {
+      tx = cx + Math.sign(dx) * card.w/2;
+      ty = cy + dy * (card.w/2/absdx);
+    } else {
+      tx = cx + dx * (card.h/2/absdy);
+      ty = cy + Math.sign(dy) * card.h/2;
+    }
+    card.tether.setAttribute('x1', ax);
+    card.tether.setAttribute('y1', ay);
+    card.tether.setAttribute('x2', tx);
+    card.tether.setAttribute('y2', ty);
+  }
+
+  render();
+  requestAnimationFrame(step);
+}
+
+function render() {
+  nodes.forEach((n, i) => {
+    nodeEls[i].setAttribute('transform', `translate(${n.x}, ${n.y})`);
+  });
+  edges.forEach((e, i) => {
+    const a = e.a, b = e.b;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const d = Math.sqrt(dx*dx + dy*dy) || 1;
+    const ux = dx/d, uy = dy/d;
+    const x1 = a.x + ux*a.r, y1 = a.y + uy*a.r;
+    // shorten end slightly for arrowhead to sit just off circle edge
+    const x2 = b.x - ux*(b.r + 4), y2 = b.y - uy*(b.r + 4);
+    edgeEls[i].setAttribute('x1', x1);
+    edgeEls[i].setAttribute('y1', y1);
+    edgeEls[i].setAttribute('x2', x2);
+    edgeEls[i].setAttribute('y2', y2);
+    hitEls[i].setAttribute('x1', x1);
+    hitEls[i].setAttribute('y1', y1);
+    hitEls[i].setAttribute('x2', x2);
+    hitEls[i].setAttribute('y2', y2);
+    labelEls[i].setAttribute('x', (x1+x2)/2);
+    labelEls[i].setAttribute('y', (y1+y2)/2 - 2);
+    // size and position the label background pill behind the text
+    try {
+      const bbox = labelEls[i].getBBox();
+      const padX = 6, padY = 2;
+      labelBgEls[i].setAttribute('x', bbox.x - padX);
+      labelBgEls[i].setAttribute('y', bbox.y - padY);
+      labelBgEls[i].setAttribute('width', bbox.width + padX * 2);
+      labelBgEls[i].setAttribute('height', bbox.height + padY * 2);
+    } catch (e) { /* getBBox can fail before first layout pass */ }
+  });
+}
+
+function setHover(id) {
+  if (id === null) {
+    nodeEls.forEach(el => el.classList.remove('dimmed', 'hovered'));
+    edgeEls.forEach(el => {
+      el.classList.remove('connected', 'dimmed');
+      if (!el.classList.contains('selected')) {
+        el.setAttribute('marker-end', 'url(#arrow)');
+      }
+    });
+    labelEls.forEach(el => el.classList.remove('connected', 'dimmed'));
+    labelBgEls.forEach(el => el.classList.remove('connected', 'dimmed'));
+    return;
+  }
+  const connected = adjacency[id];
+  nodeEls.forEach(el => {
+    const nid = el.dataset.id;
+    el.classList.toggle('hovered', nid === id);
+    el.classList.toggle('dimmed', nid !== id && !connected.has(nid));
+  });
+  edgeEls.forEach(el => {
+    const isConn = el.dataset.from === id || el.dataset.to === id;
+    el.classList.toggle('connected', isConn);
+    el.classList.toggle('dimmed', !isConn);
+    if (el.classList.contains('selected')) {
+      el.setAttribute('marker-end', 'url(#arrow-selected)');
+    } else if (isConn) {
+      el.setAttribute('marker-end', 'url(#arrow-connected)');
+    } else {
+      el.setAttribute('marker-end', 'url(#arrow)');
+    }
+  });
+  labelEls.forEach(el => {
+    const isConn = el.dataset.from === id || el.dataset.to === id;
+    el.classList.toggle('connected', isConn);
+    el.classList.toggle('dimmed', !isConn);
+  });
+  labelBgEls.forEach(el => {
+    const isConn = el.dataset.from === id || el.dataset.to === id;
+    el.classList.toggle('connected', isConn);
+    el.classList.toggle('dimmed', !isConn);
+  });
+}
+
+function openNodeCard(id) {
+  const key = 'node:' + id;
+  if (activeCards.some(c => c.key === key)) { closeCard(key); return; }
+
+  const n = nodeMap[id];
+  const conns = [];
+  rawEdges.forEach(e => {
+    if (e.from === id) conns.push({ label: e.label, other: nodeMap[e.to].label, dir: 'out' });
+    else if (e.to === id) conns.push({ label: e.label, other: nodeMap[e.from].label, dir: 'in' });
+  });
+
+  const fo = document.createElementNS(svgNS, 'foreignObject');
+  fo.setAttribute('width', n.cardWidth || 360); fo.setAttribute('height', 600);
+  fo.style.overflow = 'visible';
+  const card = document.createElement('div');
+  card.className = 'card';
+  if (n.cardWidth) card.style.width = n.cardWidth + 'px';
+  let html = `
+    <button class="close">×</button>
+    <div class="cat">${n.category}</div>
+    <h3>${n.label}</h3>
+    <p>${n.desc}</p>`;
+  if (n.diagram) {
+    html += `<div class="diagram">${n.diagram}</div>`;
+    if (n.diagramCaption) html += `<div class="caption-below">${n.diagramCaption}</div>`;
+  }
+  if (n.images && n.images.length) {
+    n.images.forEach(img => {
+      if (img.src) {
+        html += `<div class="img-slot"><img src="${img.src}" alt="${img.caption || ''}">`;
+        if (img.caption) html += `<div class="caption">${img.caption}</div>`;
+        html += `</div>`;
+      } else if (img.placeholder) {
+        html += `<div class="img-slot"><div class="img-placeholder">${img.placeholder}</div></div>`;
+      }
+    });
+  }
+  html += `<div class="connheader">Connects to</div><ul>`;
+  conns.forEach(c => {
+    if (c.dir === 'out') {
+      html += `<li><strong>${n.label}</strong> <em>${c.label}</em> <strong>${c.other}</strong></li>`;
+    } else {
+      html += `<li><strong>${c.other}</strong> <em>${c.label}</em> <strong>${n.label}</strong></li>`;
+    }
+  });
+  html += '</ul>';
+  card.innerHTML = html;
+  fo.appendChild(card);
+  overlaysG.appendChild(fo);
+
+  const tether = document.createElementNS(svgNS, 'line');
+  tether.setAttribute('class', 'tether');
+  tethersG.appendChild(tether);
+
+  requestAnimationFrame(() => {
+    const rect = card.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    fo.setAttribute('width', w + 4); fo.setAttribute('height', h + 4);
+    const anchor = nodeMap[id];
+    const cardState = {
+      kind: 'node', key, id, el: fo, tether,
+      x: anchor.x - w/2, y: anchor.y - h/2,
+      w, h, settled: false,
+      anchorX: () => nodeMap[id].x,
+      anchorY: () => nodeMap[id].y,
+    };
+    fo.style.transform = `translate(${cardState.x}px, ${cardState.y}px)`;
+    activeCards.push(cardState);
+    card.querySelector('.close').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      closeCard(key);
+    });
+  });
+
+  nodeEls.forEach(el => {
+    if (el.dataset.id === id) el.classList.add('selected');
+  });
+}
+
+function openEdgeCard(eid) {
+  const key = 'edge:' + eid;
+  if (activeCards.some(c => c.key === key)) { closeCard(key); return; }
+
+  const e = edgeMap[eid];
+  const fromNode = nodeMap[e.from], toNode = nodeMap[e.to];
+
+  const fo = document.createElementNS(svgNS, 'foreignObject');
+  fo.setAttribute('width', e.cardWidth || 360); fo.setAttribute('height', 600);
+  fo.style.overflow = 'visible';
+  const card = document.createElement('div');
+  card.className = 'card edge-card';
+  if (e.cardWidth) card.style.width = e.cardWidth + 'px';
+  let html = `
+    <button class="close">×</button>
+    <div class="cat">Relationship</div>
+    <h3>${fromNode.label} → ${toNode.label}</h3>
+    <div class="relation"><strong>${fromNode.label}</strong> <em>${e.label}</em> <strong>${toNode.label}</strong></div>
+    <p>${e.desc}</p>`;
+  if (e.diagram) {
+    html += `<div class="diagram">${e.diagram}</div>`;
+    if (e.diagramCaption) html += `<div class="caption-below">${e.diagramCaption}</div>`;
+  }
+  if (e.images && e.images.length) {
+    e.images.forEach(img => {
+      if (img.src) {
+        html += `<div class="img-slot"><img src="${img.src}" alt="${img.caption || ''}">`;
+        if (img.caption) html += `<div class="caption">${img.caption}</div>`;
+        html += `</div>`;
+      } else if (img.placeholder) {
+        html += `<div class="img-slot"><div class="img-placeholder">${img.placeholder}</div></div>`;
+      }
+    });
+  }
+  card.innerHTML = html;
+  fo.appendChild(card);
+  overlaysG.appendChild(fo);
+
+  const tether = document.createElementNS(svgNS, 'line');
+  tether.setAttribute('class', 'tether edge-tether');
+  tethersG.appendChild(tether);
+
+  requestAnimationFrame(() => {
+    const rect = card.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    fo.setAttribute('width', w + 4); fo.setAttribute('height', h + 4);
+    const a = nodeMap[e.from], b = nodeMap[e.to];
+    const cardState = {
+      kind: 'edge', key, id: eid, el: fo, tether,
+      x: (a.x + b.x)/2 - w/2, y: (a.y + b.y)/2 - h/2,
+      w, h, settled: false,
+      anchorX: () => (nodeMap[e.from].x + nodeMap[e.to].x)/2,
+      anchorY: () => (nodeMap[e.from].y + nodeMap[e.to].y)/2,
+    };
+    fo.style.transform = `translate(${cardState.x}px, ${cardState.y}px)`;
+    activeCards.push(cardState);
+    card.querySelector('.close').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      closeCard(key);
+    });
+  });
+
+  // mark edge selected
+  const edgeEl = edgeEls.find(el => el.dataset.eid === eid);
+  const labelEl = labelEls.find(el => el.dataset.eid === eid);
+  const bgEl = labelBgEls.find(el => el.dataset.eid === eid);
+  if (edgeEl) {
+    edgeEl.classList.add('selected');
+    edgeEl.setAttribute('marker-end', 'url(#arrow-selected)');
+  }
+  if (labelEl) labelEl.classList.add('selected');
+  if (bgEl) bgEl.classList.add('selected');
+}
+
+function closeCard(key) {
+  const idx = activeCards.findIndex(c => c.key === key);
+  if (idx < 0) return;
+  const card = activeCards[idx];
+  card.el.remove();
+  card.tether.remove();
+  activeCards.splice(idx, 1);
+  if (card.kind === 'node') {
+    const el = nodeEls.find(n => n.dataset.id === card.id);
+    if (el) el.classList.remove('selected');
+  } else {
+    const edgeEl = edgeEls.find(el => el.dataset.eid === card.id);
+    const labelEl = labelEls.find(el => el.dataset.eid === card.id);
+    const bgEl = labelBgEls.find(el => el.dataset.eid === card.id);
+    if (edgeEl) {
+      edgeEl.classList.remove('selected');
+      edgeEl.setAttribute('marker-end', 'url(#arrow)');
+    }
+    if (labelEl) labelEl.classList.remove('selected');
+    if (bgEl) bgEl.classList.remove('selected');
+  }
+}
+
+nodeEls.forEach((el, i) => {
+  const n = nodes[i];
+  el.addEventListener('mouseenter', () => setHover(n.id));
+  el.addEventListener('mouseleave', () => setHover(null));
+
+  let dragging = false, dx = 0, dy = 0, moved = false;
+  el.addEventListener('mousedown', (ev) => {
+    dragging = true; moved = false;
+    n.dragging = true;
+    // convert screen coord to world coord using current view
+    const wx = (ev.clientX - viewState.x) / viewState.k;
+    const wy = (ev.clientY - viewState.y) / viewState.k;
+    dx = wx - n.x;
+    dy = wy - n.y;
+    ev.preventDefault();
+    ev.stopPropagation(); // don't start a pan
+  });
+  window.addEventListener('mousemove', (ev) => {
+    if (!dragging) return;
+    const wx = (ev.clientX - viewState.x) / viewState.k;
+    const wy = (ev.clientY - viewState.y) / viewState.k;
+    const newX = wx - dx;
+    const newY = wy - dy;
+    if (Math.abs(newX - n.x) > 1 || Math.abs(newY - n.y) > 1) moved = true;
+    n.x = newX; n.y = newY;
+    n.vx = 0; n.vy = 0;
+    activeCards.forEach(c => c.settled = false);
+  });
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    n.dragging = false;
+    if (moved) {
+      n.justDragged = true;
+      setTimeout(() => { n.justDragged = false; }, 10);
+    }
+  });
+
+  el.addEventListener('click', (ev) => {
+    if (n.justDragged) return;
+    openNodeCard(n.id);
+  });
+});
+
+// edge click handlers — both the hit line and the label are clickable
+hitEls.forEach((el) => {
+  el.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    openEdgeCard(el.dataset.eid);
+  });
+});
+labelEls.forEach((el) => {
+  el.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    openEdgeCard(el.dataset.eid);
+  });
+});
+
+// ============ TOUCH HANDLERS ============
+// Added in parallel to mouse handlers — both coexist. SmartBoards synthesize
+// clicks from taps unreliably, especially when also wired up for pan/pinch.
+// These explicit handlers make taps and drags work consistently on touch.
+const TAP_SLOP = 6; // pixels of finger movement still counted as a tap
+
+// nodes: tap to open card, drag to move
+nodeEls.forEach((el, i) => {
+  const n = nodes[i];
+  let active = false, moved = false, sx = 0, sy = 0, dx = 0, dy = 0;
+
+  el.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) return; // 2 fingers = pinch on background
+    const t = ev.touches[0];
+    active = true; moved = false;
+    n.dragging = true;
+    sx = t.clientX; sy = t.clientY;
+    const wx = (t.clientX - viewState.x) / viewState.k;
+    const wy = (t.clientY - viewState.y) / viewState.k;
+    dx = wx - n.x; dy = wy - n.y;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, { passive: false });
+
+  el.addEventListener('touchmove', (ev) => {
+    if (!active || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    if (!moved && (Math.abs(t.clientX - sx) > TAP_SLOP || Math.abs(t.clientY - sy) > TAP_SLOP)) {
+      moved = true;
+    }
+    if (moved) {
+      const wx = (t.clientX - viewState.x) / viewState.k;
+      const wy = (t.clientY - viewState.y) / viewState.k;
+      n.x = wx - dx; n.y = wy - dy;
+      n.vx = 0; n.vy = 0;
+      activeCards.forEach(c => c.settled = false);
+    }
+    ev.preventDefault();
+  }, { passive: false });
+
+  el.addEventListener('touchend', (ev) => {
+    if (!active) return;
+    active = false;
+    n.dragging = false;
+    if (!moved) openNodeCard(n.id);
+    ev.preventDefault();
+  }, { passive: false });
+
+  el.addEventListener('touchcancel', () => {
+    active = false; n.dragging = false;
+  });
+});
+
+// edges (hit lines): tap to open card
+hitEls.forEach((el) => {
+  let active = false, moved = false, sx = 0, sy = 0;
+  el.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    active = true; moved = false;
+    sx = t.clientX; sy = t.clientY;
+  }, { passive: true });
+  el.addEventListener('touchmove', (ev) => {
+    if (!active || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    if (Math.abs(t.clientX - sx) > TAP_SLOP || Math.abs(t.clientY - sy) > TAP_SLOP) moved = true;
+  }, { passive: true });
+  el.addEventListener('touchend', (ev) => {
+    if (active && !moved) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openEdgeCard(el.dataset.eid);
+    }
+    active = false;
+  }, { passive: false });
+});
+
+// edge labels: same tap behavior
+labelEls.forEach((el) => {
+  let active = false, moved = false, sx = 0, sy = 0;
+  el.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    active = true; moved = false;
+    sx = t.clientX; sy = t.clientY;
+  }, { passive: true });
+  el.addEventListener('touchmove', (ev) => {
+    if (!active || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    if (Math.abs(t.clientX - sx) > TAP_SLOP || Math.abs(t.clientY - sy) > TAP_SLOP) moved = true;
+  }, { passive: true });
+  el.addEventListener('touchend', (ev) => {
+    if (active && !moved) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openEdgeCard(el.dataset.eid);
+    }
+    active = false;
+  }, { passive: false });
+});
+
+window.addEventListener('resize', () => {
+  W = window.innerWidth; H = window.innerHeight;
+});
+
+// ============ FULLSCREEN TOGGLE ============
+const fsBtn = document.getElementById('fs-btn');
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+function enterFullscreen() {
+  const el = document.documentElement;
+  if (el.requestFullscreen) return el.requestFullscreen();
+  if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
+}
+function exitFullscreen() {
+  if (document.exitFullscreen) return document.exitFullscreen();
+  if (document.webkitExitFullscreen) return document.webkitExitFullscreen();
+}
+function toggleFullscreen() {
+  if (isFullscreen()) exitFullscreen(); else enterFullscreen();
+}
+fsBtn.addEventListener('click', toggleFullscreen);
+// keep icon in sync even if user presses Esc or F11
+document.addEventListener('fullscreenchange', () => {
+  fsBtn.classList.toggle('is-fullscreen', isFullscreen());
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  fsBtn.classList.toggle('is-fullscreen', isFullscreen());
+});
+
+// ============ PAN / ZOOM ============
+const viewport = document.getElementById('viewport');
+let viewState = { x: 0, y: 0, k: 1 };  // translate x, translate y, scale
+const MIN_ZOOM = 0.3, MAX_ZOOM = 4;
+
+function applyView() {
+  viewport.setAttribute('transform', `translate(${viewState.x},${viewState.y}) scale(${viewState.k})`);
+}
+
+// pan by dragging empty space (mousedown on svg background, not on node/edge)
+let panning = false, panStart = null;
+svg.addEventListener('mousedown', (ev) => {
+  // only pan when clicking the svg itself or the viewport group, not children
+  if (ev.target === svg || ev.target === viewport) {
+    panning = true;
+    panStart = { x: ev.clientX, y: ev.clientY, vx: viewState.x, vy: viewState.y };
+    svg.style.cursor = 'grabbing';
+    ev.preventDefault();
+  }
+});
+window.addEventListener('mousemove', (ev) => {
+  if (!panning) return;
+  viewState.x = panStart.vx + (ev.clientX - panStart.x);
+  viewState.y = panStart.vy + (ev.clientY - panStart.y);
+  applyView();
+});
+window.addEventListener('mouseup', () => {
+  if (panning) { panning = false; svg.style.cursor = ''; }
+});
+
+// wheel to zoom, anchored on cursor position
+svg.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const factor = ev.deltaY < 0 ? 1.15 : 1/1.15;
+  const newK = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewState.k * factor));
+  if (newK === viewState.k) return;
+  // zoom toward cursor: keep the world-point under the cursor stationary
+  const rect = svg.getBoundingClientRect();
+  const cx = ev.clientX - rect.left;
+  const cy = ev.clientY - rect.top;
+  const wx = (cx - viewState.x) / viewState.k;
+  const wy = (cy - viewState.y) / viewState.k;
+  viewState.k = newK;
+  viewState.x = cx - wx * newK;
+  viewState.y = cy - wy * newK;
+  applyView();
+}, { passive: false });
+
+// touch: one finger pans, two fingers pinch-zoom
+let touchState = null;
+svg.addEventListener('touchstart', (ev) => {
+  if (ev.touches.length === 1) {
+    const t = ev.touches[0];
+    // only pan if the touch target is not interactive
+    if (ev.target === svg || ev.target === viewport) {
+      touchState = { mode: 'pan', x: t.clientX, y: t.clientY, vx: viewState.x, vy: viewState.y };
+      ev.preventDefault();
+    }
+  } else if (ev.touches.length === 2) {
+    const t1 = ev.touches[0], t2 = ev.touches[1];
+    const dx = t2.clientX - t1.clientX, dy = t2.clientY - t1.clientY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const cx = (t1.clientX + t2.clientX) / 2;
+    const cy = (t1.clientY + t2.clientY) / 2;
+    touchState = { mode: 'pinch', dist, cx, cy, k: viewState.k, vx: viewState.x, vy: viewState.y };
+    ev.preventDefault();
+  }
+}, { passive: false });
+svg.addEventListener('touchmove', (ev) => {
+  if (!touchState) return;
+  if (touchState.mode === 'pan' && ev.touches.length === 1) {
+    const t = ev.touches[0];
+    viewState.x = touchState.vx + (t.clientX - touchState.x);
+    viewState.y = touchState.vy + (t.clientY - touchState.y);
+    applyView();
+    ev.preventDefault();
+  } else if (touchState.mode === 'pinch' && ev.touches.length === 2) {
+    const t1 = ev.touches[0], t2 = ev.touches[1];
+    const dx = t2.clientX - t1.clientX, dy = t2.clientY - t1.clientY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const newK = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, touchState.k * (dist / touchState.dist)));
+    const rect = svg.getBoundingClientRect();
+    const cx = touchState.cx - rect.left;
+    const cy = touchState.cy - rect.top;
+    const wx = (cx - touchState.vx) / touchState.k;
+    const wy = (cy - touchState.vy) / touchState.k;
+    viewState.k = newK;
+    viewState.x = cx - wx * newK;
+    viewState.y = cy - wy * newK;
+    applyView();
+    ev.preventDefault();
+  }
+}, { passive: false });
+svg.addEventListener('touchend', () => { touchState = null; });
+
+setTimeout(() => openNodeCard('mutation'), 600);
+
+step();
+</script>
+
+</body>
+</html>
