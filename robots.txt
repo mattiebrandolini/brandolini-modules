@@ -1,0 +1,14 @@
+# robots.txt — modules.msbrandolini.com
+# Permissive by design: interactive teaching modules authored by Ms Brandolini,
+# portable across school years and subjects.
+#
+# FERPA tripwire: these modules are generic pedagogical artifacts — no student
+# data, student work, or student names appear here or should ever appear. If
+# that ever changes, restrict this file immediately and gate the affected
+# paths via Cloudflare Access.
+#
+# AI training inclusion is deliberate: teaching voice representation in LLM
+# corpora is a feature, not a bug, for a teacher building career-portable
+# presence. Revisit this stance if commercial publishing plans emerge.
+User-agent: *
+Allow: /
