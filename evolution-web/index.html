@@ -119,6 +119,18 @@
   .node.consequence circle { fill: #7b4fa8; }
   .node.anchor circle { fill: #a8885a; }
   .node.entry circle { fill: #d4a24e; }
+  /* Scope: solid = spine, dashed = depth bonus, dotted = branch bonus.
+     Bonus nodes get a brighter, thicker stroke + round linecap so the
+     pattern reads at a glance under projector lighting. Taxonomy fill
+     colors are not touched; hovered/selected state still overrides. */
+  .node.scope-depth circle,
+  .node.scope-branch circle {
+    stroke: rgba(255,255,255,0.75);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+  }
+  .node.scope-depth circle  { stroke-dasharray: 8 6; }
+  .node.scope-branch circle { stroke-dasharray: 0.1 7; }
 
   .tether {
     stroke: #ffc987; stroke-width: 1.5; fill: none;
@@ -289,7 +301,7 @@
 <script>
 const rawNodes = [
   // ===== ENTRY =====
-  { id: 'human_evolution', label: 'Human\nEvolution', r: 44, type: 'entry',
+  { id: 'human_evolution', label: 'Human\nEvolution', r: 44, type: 'entry', scope: 'spine',
     category: 'Start here',
     desc: 'How did humans evolve? Not by one ape standing up one day. By populations carrying different versions of genes, getting shuffled every generation, filtered by the world around them, drifting by chance, over millions of years. Every node on this web is part of that answer. Tap any connection to follow the thread.',
     cardWidth: 420,
@@ -387,7 +399,7 @@ const rawNodes = [
   },
 
   // ===== HUB =====
-  { id: 'heritable_variation', label: 'Heritable\nVariation', r: 50, type: 'hub',
+  { id: 'heritable_variation', label: 'Heritable\nVariation', r: 50, type: 'hub', scope: 'spine',
     category: 'The hub',
     desc: 'Different versions of the same gene (alleles) exist in a population. Some individuals carry one version, some carry another. When the mix of alleles in a population shifts over generations, that is evolution. Everything else on this web either creates variation, shuffles it, filters it, or is the result of it accumulating over time.',
     cardWidth: 420,
@@ -453,7 +465,7 @@ const rawNodes = [
   },
 
   // ===== CAUSE =====
-  { id: 'mutation', label: 'Mutation', r: 42, type: 'cause',
+  { id: 'mutation', label: 'Mutation', r: 42, type: 'cause', scope: 'spine',
     category: 'Source of new alleles',
     desc: 'A change in DNA — one letter swapped, inserted, or deleted. Most mutations do nothing. Some break things. A very few create something new that natural selection has never seen before. Mutation is the only way brand-new alleles enter a population. You saw this concept in the cancer/mutation web — same idea, but here it feeds evolution instead of disease.',
     cardWidth: 420,
@@ -513,7 +525,7 @@ const rawNodes = [
   },
 
   // ===== PROCESSES =====
-  { id: 'meiosis', label: 'Meiosis &\nRecombination', r: 42, type: 'process',
+  { id: 'meiosis', label: 'Meiosis &\nRecombination', r: 42, type: 'process', scope: 'spine',
     category: 'The accelerator',
     desc: 'The cell division that makes eggs and sperm. Unlike regular cell division (mitosis), meiosis does two special things: (1) it shuffles which version of each gene goes into each sex cell (independent assortment), and (2) chromosomes physically swap segments with each other (crossing over / recombination). This means every egg and every sperm is a unique combination of alleles that has never existed before. Meiosis does not create new alleles — mutation does that. But meiosis takes existing alleles and deals them into new hands, massively faster than waiting for new mutations. This is why sexually reproducing organisms can adapt to new environments so quickly. It is also why you and your siblings look different even though you have the same parents.',
     cardWidth: 440,
@@ -625,7 +637,7 @@ const rawNodes = [
     images: [{ src: 'images/meiosis_1.jpg', caption: 'Micrograph of chromosomes during meiosis, showing the physical process that shuffles alleles each generation.' }]
   },
 
-  { id: 'natural_selection', label: 'Natural\nSelection', r: 42, type: 'process',
+  { id: 'natural_selection', label: 'Natural\nSelection', r: 42, type: 'process', scope: 'spine',
     category: 'The filter',
     desc: 'When a population has variation and faces pressure from the environment, the individuals whose traits happen to fit the pressure better tend to survive and reproduce more. Their alleles become more common in the next generation. This is not about individuals changing — it is about which alleles in a population get passed on more often. Selection acts on the phenotype (what the organism looks like and does), but only the genotype (the DNA) gets inherited. That distinction is why a giraffe stretching its neck does not make its babies have longer necks — but a giraffe born with slightly-longer-neck genes does pass those genes on.',
     cardWidth: 440,
@@ -725,7 +737,7 @@ const rawNodes = [
     images: [{ src: 'images/natural_selection_1.jpg', caption: 'Peppered moth: light form (typica) and dark form (carbonaria). Industrial soot favored dark; clean air favors light.' }]
   },
 
-  { id: 'artificial_selection', label: 'Artificial\nSelection', r: 36, type: 'process',
+  { id: 'artificial_selection', label: 'Artificial\nSelection', r: 36, type: 'process', scope: 'depth',
     category: 'Same mechanism, human selector',
     desc: 'Exactly the same mechanism as natural selection, but the pressure comes from humans choosing which organisms get to reproduce. Dogs are the clearest example: wolves to chihuahuas to Great Danes, all from human decisions about breeding. This proves that selection pressure does not have to be mysterious — it can be anything external. Climate, predators, disease, or hairless apes with fences and tools. The mechanism is identical.',
     cardWidth: 440,
@@ -831,7 +843,7 @@ const rawNodes = [
     images: [{ src: 'images/artificial_selection_1.jpg', caption: 'Dog breeds: all descended from wolves, shaped by human choice instead of environmental pressure.' }, { src: 'images/artificial_selection_2.jpg', caption: 'Teosinte (left) and modern corn (right). Thousands of years of selective planting transformed a grass into a staple crop.' }]
   },
 
-  { id: 'genetic_drift', label: 'Genetic\nDrift', r: 38, type: 'process',
+  { id: 'genetic_drift', label: 'Genetic\nDrift', r: 38, type: 'process', scope: 'branch',
     category: 'Chance, not fitness',
     desc: 'Sometimes allele frequencies change not because one version is better, but just by random chance. Imagine a population as a deck of cards. Each generation, you randomly pick some cards to copy into the next deck. Over time, some cards disappear — not because they were bad cards, but because they just did not get picked enough times. Drift is strongest in small populations. When early humans migrated out of Africa in small groups, drift shaped which alleles those groups carried — and those chance differences are still visible in human populations today.',
     cardWidth: 440,
@@ -922,7 +934,7 @@ const rawNodes = [
   },
 
   // ===== MECHANISM =====
-  { id: 'inheritance', label: 'Inheritance', r: 38, type: 'mechanism',
+  { id: 'inheritance', label: 'Inheritance', r: 38, type: 'mechanism', scope: 'depth',
     category: 'How alleles get passed on',
     desc: 'The rules for how alleles move from parent to offspring. Gregor Mendel figured out the basics in the 1860s: each parent carries two copies of each gene, and each offspring gets one copy from each parent. Dominant alleles show their effect even with one copy; recessive alleles only show when both copies match. A Punnett square is a simple tool for predicting which combinations offspring might get. Important honest note: Mendel studied traits controlled by single genes with clean dominant/recessive patterns. Most real traits (height, skin color, disease risk) involve many genes interacting, so Punnett squares show the simplest case, not the typical case.',
     cardWidth: 420,
@@ -992,7 +1004,7 @@ const rawNodes = [
   },
 
   // ===== CONSEQUENCES =====
-  { id: 'speciation', label: 'Speciation', r: 40, type: 'consequence',
+  { id: 'speciation', label: 'Speciation', r: 40, type: 'consequence', scope: 'depth',
     category: 'When populations diverge enough',
     desc: 'When a population gets split — by a mountain range, an ocean, or just distance — the two groups accumulate different mutations, get shuffled by meiosis independently, face different selection pressures, and experience different drift. Over enough generations, they become so different they can no longer interbreed. That is speciation. But it is messy, not clean. Neanderthals and modern humans were "separate species" for hundreds of thousands of years — and then interbred when they met again. The species concept is a useful tool, not a sharp line.',
     cardWidth: 440,
@@ -1139,7 +1151,7 @@ const rawNodes = [
     images: [{ src: 'images/speciation_1.jpg', caption: 'Darwin’s finches: several species with different beaks, all from one ancestor that reached the Galápagos.' }]
   },
 
-  { id: 'hominin_interbreeding', label: 'Hominin\nInterbreeding', r: 38, type: 'consequence',
+  { id: 'hominin_interbreeding', label: 'Hominin\nInterbreeding', r: 38, type: 'consequence', scope: 'branch',
     category: 'Species boundaries are messy',
     desc: 'Modern humans interbred with Neanderthals and Denisovans when migrating out of Africa. Most non-African humans carry about 1-4% Neanderthal DNA today. Some of those inherited alleles were useful: Tibetan populations carry a Denisovan gene (EPAS1) that helps them breathe at high altitude. Meiosis shuffled these borrowed alleles across the human genome over thousands of generations — recombination broke up the original Neanderthal chromosome segments into smaller and smaller pieces, spreading them through the population. This is introgression: gene flow between species that were supposed to be separate.',
     cardWidth: 440,
@@ -1249,7 +1261,7 @@ const rawNodes = [
     images: [{ src: 'images/hominin_interbreeding_1.jpg', caption: 'Neanderthal skull cast. Anatomically distinct from Homo sapiens, yet the two interbred and left DNA in living humans.' }, { src: 'images/hominin_interbreeding_2.jpg', caption: 'Denisova Cave in the Altai Mountains. A single finger bone found here revealed an entirely new hominin lineage.' }]
   },
 
-  { id: 'human_variation', label: 'Human\nVariation', r: 38, type: 'consequence',
+  { id: 'human_variation', label: 'Human\nVariation', r: 38, type: 'consequence', scope: 'branch',
     category: 'Drift + selection at population scale',
     desc: 'Human populations look different from each other because of drift and selection acting on heritable variation over thousands of years. Skin pigmentation is a handful of genes under selection for UV light and vitamin D balance — more melanin near the equator, less near the poles. But here is the key fact: there is more genetic diversity among people within Africa than between Africa and the entire rest of the world combined. "Race" as most people think about it does not match how genes actually vary. The card-deck metaphor works here too: when small groups left Africa, they carried a random sample of the full deck, and drift narrowed it further. The original deck (African populations) still has more card variety than any copy.',
     cardWidth: 440,
@@ -1359,7 +1371,7 @@ const rawNodes = [
     images: [{ src: 'images/human_variation_1.jpg', caption: 'Portraits from four African populations: San, Maasai, Fulani, Amazigh. Most human genetic variation exists within Africa.' }]
   },
 
-  { id: 'recent_evolution', label: 'Recent &\nOngoing Evolution', r: 36, type: 'consequence',
+  { id: 'recent_evolution', label: 'Recent &\nOngoing Evolution', r: 36, type: 'consequence', scope: 'branch',
     category: 'We are still evolving',
     desc: 'Evolution did not stop when humans invented agriculture. Lactase persistence (the ability to digest milk as an adult) evolved independently in European and East African herding populations only about 7,500 years ago. Sickle cell trait persists in malaria-endemic regions because carrying one copy protects against malaria, even though two copies cause sickle cell disease. Tibetan high-altitude adaptation happened in the last few thousand years. These are natural selection acting on heritable variation in human populations right now.',
     cardWidth: 440,
@@ -1470,7 +1482,7 @@ const rawNodes = [
     images: [{ src: 'images/recent_evolution_1.svg', caption: 'Lactase persistence across the Old World. Adults who digest milk evolved independently in dairy-herding populations.' }, { src: 'images/recent_evolution_2.jpg', caption: 'Sickle-cell allele frequency overlaps malaria zones. One copy protects; two copies cause disease.' }]
   },
 
-  { id: 'common_ancestry', label: 'Common\nAncestry', r: 38, type: 'consequence',
+  { id: 'common_ancestry', label: 'Common\nAncestry', r: 38, type: 'consequence', scope: 'spine',
     category: 'The pattern speciation leaves behind',
     desc: 'Every speciation event in the past left descendants. If you trace those branches backward, they connect. Humans share a common ancestor with chimpanzees (~6-7 million years ago), with all mammals (~200 million years ago), with all vertebrates (~500 million years ago). The hominin family tree is bushy, not a ladder — Lucy (Australopithecus afarensis, ~3.2 million years ago) is one branch among many. Homo sapiens is one surviving twig, not the "goal" of evolution. There is no goal. There is only variation, pressure, time, and chance.',
     cardWidth: 440,
@@ -1618,7 +1630,7 @@ const rawNodes = [
   },
 
   // ===== ANCHORS (smaller, epistemic/deep-time) =====
-  { id: 'luca', label: 'LUCA', r: 32, type: 'anchor',
+  { id: 'luca', label: 'LUCA', r: 32, type: 'anchor', scope: 'depth',
     category: 'Last Universal Common Ancestor',
     desc: 'If you follow common ancestry all the way back — past fish, past worms, past single-celled organisms — every living thing on Earth connects to one ancestor: the Last Universal Common Ancestor, roughly 3.5-4 billion years ago. LUCA was not the first living thing, but the one whose descendants survived. This means you are related to every bacterium, every tree, every mushroom, every whale. The same DNA code, the same amino acids, the same basic cellular machinery. Some of your students found something touching about that. They are right to.',
     cardWidth: 440,
@@ -1825,7 +1837,7 @@ const rawNodes = [
     images: [{ src: 'images/luca_1.jpg', caption: 'Living stromatolites in Shark Bay, Australia. The closest visible echo of earliest life, near the time of LUCA.' }]
   },
 
-  { id: 'darwin', label: 'Darwin', r: 28, type: 'anchor',
+  { id: 'darwin', label: 'Darwin', r: 28, type: 'anchor', scope: 'depth',
     category: 'Discovered natural selection',
     desc: 'Charles Darwin (1809-1882) figured out that species change over time through natural selection. He saw it most clearly in the Galápagos finches — different beak shapes on different islands, each shaped by the available food. But Darwin had no idea HOW traits were inherited. He did not know about DNA, genes, or chromosomes. He published On the Origin of Species in 1859, and the mechanism he was missing — Mendel\'s inheritance rules — was already being worked out in an Austrian monastery garden. Nobody connected the two for 40 years. Science is a process. People figure out pieces. The pieces do not always connect right away.',
     cardWidth: 420,
@@ -1921,7 +1933,7 @@ const rawNodes = [
     images: [{ src: 'images/darwin_1.jpg', caption: 'Charles Darwin, photographed by Julia Margaret Cameron, c. 1868.' }, { src: 'images/darwin_2.jpg', caption: 'Darwin’s “I think” sketch from Notebook B, 1837 — the first known evolutionary tree diagram.' }]
   },
 
-  { id: 'mendel', label: 'Mendel', r: 28, type: 'anchor',
+  { id: 'mendel', label: 'Mendel', r: 28, type: 'anchor', scope: 'depth',
     category: 'Discovered inheritance rules',
     desc: 'Gregor Mendel (1822-1884), an Augustinian monk, crossed pea plants and discovered the basic rules of inheritance: traits come in pairs, one from each parent, and some are dominant over others. He published in 1866. Almost nobody read it. His work sat in an obscure journal for 35 years until three scientists independently rediscovered the same patterns around 1900. When Mendel\'s rules finally met Darwin\'s natural selection, the "Modern Synthesis" was born — the framework that unifies genetics and evolution. Mendel never knew his work would become one of the most important discoveries in biology.',
     cardWidth: 420,
@@ -3956,7 +3968,7 @@ edges.forEach(e => {
 
 const nodeEls = nodes.map(n => {
   const g = document.createElementNS(svgNS, 'g');
-  g.setAttribute('class', 'node ' + n.type);
+  g.setAttribute('class', 'node ' + n.type + ' scope-' + (n.scope || 'spine'));
   g.dataset.id = n.id;
   const c = document.createElementNS(svgNS, 'circle');
   c.setAttribute('r', n.r);
@@ -4054,7 +4066,7 @@ function step() {
   for (const card of activeCards) {
     const ax = card.anchorX(), ay = card.anchorY();
 
-    if (!card.settled) {
+    if (!card.settled && !card.userPlaced) {
       let bestAngle = 0, bestScore = -Infinity;
       for (let a = 0; a < Math.PI*2; a += Math.PI/8) {
         const tx = ax + Math.cos(a) * 200;
@@ -4074,8 +4086,10 @@ function step() {
       card.targetY = Math.max(70, Math.min(H - card.h - 10, card.targetY));
       card.settled = true;
     }
-    card.x += (card.targetX - card.x) * 0.15;
-    card.y += (card.targetY - card.y) * 0.15;
+    if (!card.userPlaced) {
+      card.x += (card.targetX - card.x) * 0.15;
+      card.y += (card.targetY - card.y) * 0.15;
+    }
     card.el.style.transform = `translate(${card.x}px, ${card.y}px)`;
 
     const cx = card.x + card.w/2, cy = card.y + card.h/2;
@@ -4176,6 +4190,69 @@ function setHover(id) {
   });
 }
 
+// Card drag — both touch (1 finger) and mouse. Multi-finger gestures bubble
+// up to the SVG handler so 2-finger pan+zoom still works when starting on a
+// card. Dragging from the close button is suppressed so taps still close.
+function attachCardDragHandlers(cardEl, cardState) {
+  let active = false, sx = 0, sy = 0, x0 = 0, y0 = 0, moved = false;
+
+  const startDrag = (clientX, clientY) => {
+    active = true; moved = false;
+    sx = clientX; sy = clientY;
+    x0 = cardState.x; y0 = cardState.y;
+    cardState.userPlaced = true;
+    cardState.settled = true;
+    cardState.targetX = cardState.x;
+    cardState.targetY = cardState.y;
+  };
+  const updateDrag = (clientX, clientY) => {
+    const dx = (clientX - sx) / viewState.k;
+    const dy = (clientY - sy) / viewState.k;
+    if (!moved && (Math.abs(clientX - sx) > 4 || Math.abs(clientY - sy) > 4)) moved = true;
+    cardState.x = x0 + dx;
+    cardState.y = y0 + dy;
+    cardState.targetX = cardState.x;
+    cardState.targetY = cardState.y;
+  };
+
+  cardEl.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) return;          // 2F+ → bubble to canvas
+    if (ev.target.closest('.close')) return;       // close button still works
+    const t = ev.touches[0];
+    startDrag(t.clientX, t.clientY);
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, { passive: false });
+  cardEl.addEventListener('touchmove', (ev) => {
+    if (!active) return;
+    if (ev.touches.length !== 1) {                 // user added a second finger
+      active = false;                              // hand off to canvas pan+zoom
+      return;
+    }
+    const t = ev.touches[0];
+    updateDrag(t.clientX, t.clientY);
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, { passive: false });
+  cardEl.addEventListener('touchend', () => { active = false; }, { passive: true });
+  cardEl.addEventListener('touchcancel', () => { active = false; }, { passive: true });
+
+  // Mouse parity for desktop testing.
+  cardEl.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0) return;
+    if (ev.target.closest('.close')) return;
+    if (ev.target.closest('a, button, input, textarea, select')) return;
+    startDrag(ev.clientX, ev.clientY);
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+  window.addEventListener('mousemove', (ev) => {
+    if (!active) return;
+    updateDrag(ev.clientX, ev.clientY);
+  });
+  window.addEventListener('mouseup', () => { active = false; });
+}
+
 function openNodeCard(id) {
   const key = 'node:' + id;
   if (activeCards.some(c => c.key === key)) { closeCard(key); return; }
@@ -4248,6 +4325,7 @@ function openNodeCard(id) {
       ev.stopPropagation();
       closeCard(key);
     });
+    attachCardDragHandlers(card, cardState);
   });
 
   nodeEls.forEach(el => {
@@ -4315,6 +4393,7 @@ function openEdgeCard(eid) {
       ev.stopPropagation();
       closeCard(key);
     });
+    attachCardDragHandlers(card, cardState);
   });
 
   // mark edge selected
@@ -4378,7 +4457,7 @@ nodeEls.forEach((el, i) => {
     if (Math.abs(newX - n.x) > 1 || Math.abs(newY - n.y) > 1) moved = true;
     n.x = newX; n.y = newY;
     n.vx = 0; n.vy = 0;
-    activeCards.forEach(c => c.settled = false);
+    activeCards.forEach(c => { if (!c.userPlaced) c.settled = false; });
   });
   window.addEventListener('mouseup', () => {
     dragging = false;
@@ -4444,7 +4523,7 @@ nodeEls.forEach((el, i) => {
       const wy = (t.clientY - viewState.y) / viewState.k;
       n.x = wx - dx; n.y = wy - dy;
       n.vx = 0; n.vy = 0;
-      activeCards.forEach(c => c.settled = false);
+      activeCards.forEach(c => { if (!c.userPlaced) c.settled = false; });
     }
     ev.preventDefault();
   }, { passive: false });
@@ -4588,52 +4667,97 @@ svg.addEventListener('wheel', (ev) => {
   applyView();
 }, { passive: false });
 
-// touch: one finger pans, two fingers pinch-zoom
+// touch model — 1F = interact with element, 2F = pan+zoom canvas, 3F = close card
 let touchState = null;
 svg.addEventListener('touchstart', (ev) => {
-  if (ev.touches.length === 1) {
-    const t = ev.touches[0];
-    // only pan if the touch target is not interactive
-    if (ev.target === svg || ev.target === viewport) {
-      touchState = { mode: 'pan', x: t.clientX, y: t.clientY, vx: viewState.x, vy: viewState.y };
-      ev.preventDefault();
+  if (ev.touches.length >= 3) {
+    // 3-finger close — drop the most recently opened card
+    if (activeCards.length > 0) {
+      closeCard(activeCards[activeCards.length - 1].key);
     }
-  } else if (ev.touches.length === 2) {
+    touchState = null;
+    ev.preventDefault();
+    return;
+  }
+  if (ev.touches.length === 2) {
     const t1 = ev.touches[0], t2 = ev.touches[1];
-    const dx = t2.clientX - t1.clientX, dy = t2.clientY - t1.clientY;
-    const dist = Math.sqrt(dx*dx + dy*dy);
     const cx = (t1.clientX + t2.clientX) / 2;
     const cy = (t1.clientY + t2.clientY) / 2;
-    touchState = { mode: 'pinch', dist, cx, cy, k: viewState.k, vx: viewState.x, vy: viewState.y };
+    touchState = {
+      mode: 'pan_zoom',
+      cx, cy,
+      dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
+      startCx: cx, startCy: cy,           // for 2-finger tap detection
+      startTime: Date.now(),
+      moved: false,
+    };
     ev.preventDefault();
+    return;
   }
+  // 1-finger touchstart on the canvas does nothing — element handlers own 1F
 }, { passive: false });
 svg.addEventListener('touchmove', (ev) => {
-  if (!touchState) return;
-  if (touchState.mode === 'pan' && ev.touches.length === 1) {
-    const t = ev.touches[0];
-    viewState.x = touchState.vx + (t.clientX - touchState.x);
-    viewState.y = touchState.vy + (t.clientY - touchState.y);
-    applyView();
-    ev.preventDefault();
-  } else if (touchState.mode === 'pinch' && ev.touches.length === 2) {
-    const t1 = ev.touches[0], t2 = ev.touches[1];
-    const dx = t2.clientX - t1.clientX, dy = t2.clientY - t1.clientY;
-    const dist = Math.sqrt(dx*dx + dy*dy);
-    const newK = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, touchState.k * (dist / touchState.dist)));
-    const rect = svg.getBoundingClientRect();
-    const cx = touchState.cx - rect.left;
-    const cy = touchState.cy - rect.top;
-    const wx = (cx - touchState.vx) / touchState.k;
-    const wy = (cy - touchState.vy) / touchState.k;
-    viewState.k = newK;
-    viewState.x = cx - wx * newK;
-    viewState.y = cy - wy * newK;
-    applyView();
-    ev.preventDefault();
+  if (!touchState || touchState.mode !== 'pan_zoom') return;
+  if (ev.touches.length !== 2) return;
+  const t1 = ev.touches[0], t2 = ev.touches[1];
+  const newCx = (t1.clientX + t2.clientX) / 2;
+  const newCy = (t1.clientY + t2.clientY) / 2;
+  const newDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  // Pan: translate by centroid delta
+  const dx = newCx - touchState.cx;
+  const dy = newCy - touchState.cy;
+  let nx = viewState.x + dx;
+  let ny = viewState.y + dy;
+
+  // Zoom: scale around the current centroid
+  const factor = newDist / touchState.dist;
+  const newK = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, viewState.k * factor));
+  const actualFactor = newK / viewState.k;
+  const rect = svg.getBoundingClientRect();
+  const ax = newCx - rect.left;
+  const ay = newCy - rect.top;
+  nx = ax - (ax - nx) * actualFactor;
+  ny = ay - (ay - ny) * actualFactor;
+
+  viewState.x = nx;
+  viewState.y = ny;
+  viewState.k = newK;
+  applyView();
+
+  if (!touchState.moved &&
+      Math.hypot(newCx - touchState.startCx, newCy - touchState.startCy) > 10) {
+    touchState.moved = true;
   }
+  touchState.cx = newCx;
+  touchState.cy = newCy;
+  touchState.dist = newDist;
+  ev.preventDefault();
 }, { passive: false });
-svg.addEventListener('touchend', () => { touchState = null; });
+// 2-finger DOUBLE tap close: SmartBoards cap at 2 touches, so the 3-finger
+// close doesn't reach the browser there. Two quick still 2-finger taps in
+// succession close the topmost card. Single tap does nothing — pans never
+// produce a tap-tap-tap-tap pattern, so this can't conflict with panning.
+let lastTwoFingerTapAt = 0;
+svg.addEventListener('touchend', (ev) => {
+  const wasTap = touchState && touchState.mode === 'pan_zoom' &&
+    !touchState.moved && (Date.now() - touchState.startTime) < 300 &&
+    ev.touches.length < 2;
+  if (wasTap) {
+    const now = Date.now();
+    if (now - lastTwoFingerTapAt < 450) {
+      if (activeCards.length > 0) {
+        closeCard(activeCards[activeCards.length - 1].key);
+        ev.preventDefault();
+      }
+      lastTwoFingerTapAt = 0; // consumed — third tap doesn't fire again
+    } else {
+      lastTwoFingerTapAt = now; // first half of a possible double-tap
+    }
+  }
+  if (ev.touches.length < 2) touchState = null;
+});
+svg.addEventListener('touchcancel', () => { touchState = null; });
 
 setTimeout(() => openNodeCard('mutation'), 600);
 
